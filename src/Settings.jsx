@@ -329,8 +329,9 @@ function PaymentAccounts() {
   );
 }
 
-// Company details printed on every quotation (one set for the whole business), plus the
-// default terms and validity a new quote starts with. Admin only.
+// Company details printed on quotations, one set per store (each store can have its own name,
+// GSTIN, address and contact), plus the default terms and validity a new quote for that store
+// starts with. Admin only.
 const COMPANY_FIELDS = [
   ["legalName", "Legal / company name"],
   ["gstin", "GSTIN"],
@@ -343,63 +344,85 @@ const COMPANY_FIELDS = [
 ];
 
 function CompanyDetails() {
-  const [company, setCompany] = useState(null);
+  const [companies, setCompanies] = useState(null);
+  const [channel, setChannel] = useState(PAY_CHANNELS[0]);
   const [loadErr, setLoadErr] = useState("");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState({ ok: "", err: "" });
 
   useEffect(() => {
     api.fetchCompany()
-      .then(r => setCompany(r.company || {}))
-      .catch(e => { setLoadErr(e.message || "Could not load company details"); setCompany({}); });
+      .then(r => setCompanies(r.companies || {}))
+      .catch(e => { setLoadErr(e.message || "Could not load company details"); setCompanies({}); });
   }, []);
 
   function setField(key, value) {
-    setCompany(prev => ({ ...(prev || {}), [key]: value }));
+    setCompanies(prev => ({ ...prev, [channel]: { ...((prev || {})[channel] || {}), [key]: value } }));
     setMsg({ ok: "", err: "" });
+  }
+
+  // Copies this store's details to every other store (handy when most stores share them).
+  function copyToAll() {
+    setCompanies(prev => Object.fromEntries(PAY_CHANNELS.map(c => [c, { ...((prev || {})[channel] || {}) }])));
+    setMsg({ ok: `Copied ${channel === "Wholesale" ? "B2B" : channel} to all stores. Press Save to keep it.`, err: "" });
   }
 
   async function save() {
     setSaving(true); setMsg({ ok: "", err: "" });
     try {
-      const r = await api.saveCompany(company);
-      setCompany(r.company || company);
+      const r = await api.saveCompany(companies);
+      setCompanies(r.companies || companies);
       setMsg({ ok: "Saved", err: "" });
       setTimeout(() => setMsg(m => ({ ...m, ok: "" })), 2000);
     } catch (e) { setMsg({ ok: "", err: e.message || "Could not save" }); }
     finally { setSaving(false); }
   }
 
+  const current = (companies && companies[channel]) || {};
   const INPUT = { width: "100%", fontSize: 12, padding: "7px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-secondary)", color: "var(--color-text-primary)", fontFamily: "inherit", boxSizing: "border-box" };
 
   return (
     <div style={{ marginTop: 28 }}>
       <div style={{ fontSize: 16, fontWeight: 500, marginBottom: 4 }}>Company details</div>
       <div style={{ fontSize: 13, color: "var(--color-text-secondary)", marginBottom: 14 }}>
-        Printed on every quotation. Bank details on a quote come from the payment account of the quote's store (below).
+        Printed on quotations, set per store. A quote uses the details of its own store, and its bank details come from that store's payment account (below).
       </div>
       {loadErr && <div style={{ fontSize: 12, color: "#C0392B", marginBottom: 8 }}>{loadErr}</div>}
-      {!company ? (
+      {!companies ? (
         <div style={{ fontSize: 13, color: "var(--color-text-secondary)" }}>Loading...</div>
       ) : (
         <div style={{ border: "0.5px solid var(--color-border-tertiary)", borderRadius: 12, padding: 16, background: "var(--color-background-primary)" }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+            {PAY_CHANNELS.map(c => (
+              <button key={c} onClick={() => setChannel(c)} style={{
+                fontSize: 12, padding: "5px 12px", borderRadius: 7, cursor: "pointer", fontFamily: "inherit",
+                border: "0.5px solid var(--color-border-secondary)",
+                background: channel === c ? "var(--color-background-secondary)" : "transparent",
+                color: channel === c ? "var(--color-text-primary)" : "var(--color-text-secondary)",
+                fontWeight: channel === c ? 500 : 400,
+              }}>{c === "Wholesale" ? "B2B" : c}</button>
+            ))}
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             {COMPANY_FIELDS.map(([key, label, wide]) => (
               <div key={key} style={wide ? { gridColumn: "1 / -1" } : undefined}>
                 <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginBottom: 4 }}>{label}</div>
                 {wide ? (
-                  <textarea value={company[key] || ""} onChange={e => setField(key, e.target.value)} rows={key === "terms" ? 5 : 2} style={{ ...INPUT, resize: "vertical" }} />
+                  <textarea value={current[key] || ""} onChange={e => setField(key, e.target.value)} rows={key === "terms" ? 5 : 2} style={{ ...INPUT, resize: "vertical" }} />
                 ) : (
-                  <input type={key === "validDays" ? "number" : "text"} min={key === "validDays" ? 0 : undefined} value={company[key] ?? ""} onChange={e => setField(key, e.target.value)} style={INPUT} />
+                  <input type={key === "validDays" ? "number" : "text"} min={key === "validDays" ? 0 : undefined} value={current[key] ?? ""} onChange={e => setField(key, e.target.value)} style={INPUT} />
                 )}
               </div>
             ))}
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end", marginTop: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end", marginTop: 14, flexWrap: "wrap" }}>
             {msg.err && <span style={{ fontSize: 12, color: "#C0392B" }}>{msg.err}</span>}
             {msg.ok && <span style={{ fontSize: 12, color: "#27500A" }}>{msg.ok}</span>}
+            <button onClick={copyToAll} style={{ fontSize: 12, padding: "7px 14px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "transparent", color: "var(--color-text-primary)", cursor: "pointer", fontFamily: "inherit" }}>
+              Copy {channel === "Wholesale" ? "B2B" : channel} to all stores
+            </button>
             <button onClick={save} disabled={saving} style={{ fontSize: 12, padding: "7px 18px", borderRadius: 8, border: "none", background: "#C0392B", color: "white", cursor: "pointer", fontFamily: "inherit", fontWeight: 500, opacity: saving ? 0.7 : 1 }}>
-              {saving ? "Saving..." : "Save company details"}
+              {saving ? "Saving..." : "Save all stores"}
             </button>
           </div>
         </div>

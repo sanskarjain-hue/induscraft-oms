@@ -315,13 +315,13 @@ export async function savePaymentAccounts(accounts) {
   });
 }
 
-// Company details printed on quotations (one set for the whole business).
+// Company details printed on quotations, one set per store.
 export async function fetchCompany() {
-  return apiFetch("/settings/company"); // { company }
+  return apiFetch("/settings/company"); // { companies: { <store>: { legalName, gstin, ... } } }
 }
 
-export async function saveCompany(company) {
-  return apiFetch("/settings/company", { method: "PUT", body: JSON.stringify({ company }) });
+export async function saveCompany(companies) {
+  return apiFetch("/settings/company", { method: "PUT", body: JSON.stringify({ companies }) });
 }
 
 // ── QUOTATIONS (each belongs to a lead in the pipeline) ───
