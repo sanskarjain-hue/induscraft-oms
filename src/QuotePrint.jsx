@@ -180,7 +180,8 @@ export default function QuotePrint({ quote, onClose }) {
 
   useEffect(() => {
     let alive = true;
-    api.fetchCompany().then(r => alive && setCompany((r && r.company) || {}))
+    // This quote's store's details (each store can have its own name, GSTIN, address, contact).
+    api.fetchCompany().then(r => alive && setCompany((r && r.companies && r.companies[quote.channel]) || {}))
       .catch(e => { if (alive) { setCompany({}); setErr((e && e.message) || "couldn't load company details"); } });
     api.fetchPaymentAccounts().then(r => alive && setPay((r && r.accounts && r.accounts[quote.channel]) || {}))
       .catch(() => alive && setPay({}));
@@ -202,7 +203,7 @@ export default function QuotePrint({ quote, onClose }) {
         <div className="no-print" style={{ background: "#1a1a1a", padding: "12px 24px", display: "flex", alignItems: "center", gap: 12, flexShrink: 0, flexWrap: "wrap" }}>
           <div style={{ fontSize: 14, fontWeight: 500, color: "white" }}>Quotation {quote.number || ""}</div>
           {err && <span style={{ fontSize: 12, color: "#F09595" }}>{err}</span>}
-          {missing && <span style={{ fontSize: 12, color: "#EF9F27" }}>Company name and GSTIN aren't set yet (Settings → Company details).</span>}
+          {missing && <span style={{ fontSize: 12, color: "#EF9F27" }}>Company name and GSTIN aren't set for {quote.channel === "Wholesale" ? "B2B" : quote.channel} yet (Settings → Company details).</span>}
           <div style={{ flex: 1 }} />
           <button onClick={() => window.print()} disabled={!company || !pay} style={{ fontSize: 13, padding: "7px 18px", borderRadius: 8, border: "none", background: "#27500A", color: "white", cursor: "pointer", fontFamily: "inherit", fontWeight: 500, display: "flex", alignItems: "center", gap: 6, opacity: company && pay ? 1 : 0.6 }}>
             <i className="ti ti-printer" style={{ fontSize: 15 }} /> Print / Save PDF

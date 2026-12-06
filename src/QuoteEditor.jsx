@@ -197,16 +197,42 @@ export function QuoteEditor({ deal, quote, onClose, onSaved }) {
   const [printing, setPrinting] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const tableRef = useRef(null);
+  const companiesRef = useRef(null); // each store's company details (default terms / validity)
 
-  // New quote: default terms and validity from Settings → Company details.
+  const storeDefaults = ch => {
+    const c = (companiesRef.current && companiesRef.current[ch]) || {};
+    return { terms: c.terms || "", validDays: c.validDays ?? 15 };
+  };
+
+  // New quote: default terms and validity from Settings → Company details for the quote's store.
+  // (Loaded for an existing quote too, so changing its store can swap the defaults.)
   useEffect(() => {
-    if (quote) return;
     let alive = true;
     api.fetchCompany()
-      .then(r => { if (alive) setForm(f => ({ ...f, terms: f.terms ?? ((r && r.company && r.company.terms) || ""), validDays: f.validDays ?? ((r && r.company && r.company.validDays) ?? 15) })); })
+      .then(r => {
+        if (!alive) return;
+        companiesRef.current = (r && r.companies) || {};
+        if (quote) return;
+        setForm(f => { const d = storeDefaults(f.channel); return { ...f, terms: f.terms ?? d.terms, validDays: f.validDays ?? d.validDays }; });
+      })
       .catch(() => { if (alive) setForm(f => ({ ...f, terms: f.terms ?? "", validDays: f.validDays ?? 15 })); });
     return () => { alive = false; };
-  }, [quote]);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Changing the store on a quote swaps in that store's default terms and validity, unless
+  // they were edited by hand.
+  function changeStore(ch) {
+    setForm(f => {
+      const was = storeDefaults(f.channel), now = storeDefaults(ch);
+      const next = { ...f, channel: ch };
+      if (companiesRef.current) {
+        if ((f.terms || "") === was.terms) next.terms = now.terms;
+        if (String(f.validDays ?? "") === String(was.validDays)) next.validDays = now.validDays;
+      }
+      return next;
+    });
+    setDirty(true);
+  }
 
   const set = patch => { setForm(f => ({ ...f, ...patch })); setDirty(true); };
   const setCust = (k, v) => { setForm(f => ({ ...f, customer: { ...f.customer, [k]: v } })); setDirty(true); };
@@ -331,7 +357,7 @@ export function QuoteEditor({ deal, quote, onClose, onSaved }) {
             <div><div style={LABEL}>Phone</div><input value={form.customer.phone} onChange={e => setCust("phone", e.target.value)} style={INPUT} /></div>
             <div><div style={LABEL}>Email</div><input value={form.customer.email} onChange={e => setCust("email", e.target.value)} style={INPUT} /></div>
             <div><div style={LABEL}>Store</div>
-              <select value={form.channel} onChange={e => set({ channel: e.target.value })} style={INPUT}>
+              <select value={form.channel} onChange={e => changeStore(e.target.value)} style={INPUT}>
                 {CHANNELS.map(c => <option key={c} value={c}>{c === "Wholesale" ? "B2B" : c}</option>)}
               </select>
             </div>
