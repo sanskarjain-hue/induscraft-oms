@@ -3,6 +3,8 @@ import * as api from "./api";
 import { formatCurrency } from "./ui";
 import TodayView from "./TodayView";
 import { followUpState, todayStr } from "./followUp";
+import { QuotesSection, ConvertQuoteModal, useDealQuotes, StatusPill as QuoteStatusPill } from "./QuoteEditor";
+import { inr as inrFull } from "./quoteMath";
 
 const ACTIVE_STAGES = ["New Inquiry", "Warm", "Cold", "Negotiation"];
 const ALL_STAGES = ["New Inquiry", "Warm", "Cold", "Negotiation", "Won", "Lost"];
@@ -207,7 +209,16 @@ function NewDealModal({ onSave, onClose, currentUser, salespeople }) {
 }
 
 // ── DEAL DETAIL MODAL ─────────────────────────────────────
-function DealDetailModal({ deal, onUpdate, onDelete, onClose, onCreateOrder, role, salespeople }) {
+function DealDetailModal({ deal, onUpdate, onDelete, onClose, onCreateOrder, onRefreshDeal, role, salespeople }) {
+  // Quotations on this lead. Converting one goes: pick a quote → pick items / extra discount →
+  // mark Won → New Order form prefilled with the quote's items.
+  const { quotes, error: quotesError, reload: reloadQuotes } = useDealQuotes(deal._id);
+  const [converting, setConverting] = useState(null); // quote being converted
+  const [wonQuoteId, setWonQuoteId] = useState("");    // quote picked in the Won panel ("" = none)
+  const openQuotes = (quotes || []).filter(q => !q.orderId && (q.items || []).length > 0);
+  // Default the Won panel to the newest open quote.
+  const firstOpenId = openQuotes.length ? openQuotes[0]._id : "";
+  useEffect(() => { setWonQuoteId(firstOpenId); }, [firstOpenId]);
   const [logText, setLogText] = useState("");
   const [saving, setSaving] = useState(false);
   const [showLostReasons, setShowLostReasons] = useState(false);
@@ -246,6 +257,13 @@ function DealDetailModal({ deal, onUpdate, onDelete, onClose, onCreateOrder, rol
       onUpdate(updated);
       setEditing(false);
     } finally { setSaving(false); }
+  }
+
+  // Opens the New Order form for this lead (from a converted quote, or blank as before).
+  async function wonAndCreateOrder(prefill) {
+    if (deal.stage !== "Won") await changeStage("Won");
+    onCreateOrder(prefill);
+    onClose();
   }
 
   const sc = STAGE_COLORS[deal.stage] || STAGE_COLORS["New Inquiry"];
@@ -362,6 +380,20 @@ function DealDetailModal({ deal, onUpdate, onDelete, onClose, onCreateOrder, rol
               {showWonConfirm && (
                 <div style={{ marginTop: 10, padding: "12px 14px", background: "#EAF3DE", borderRadius: 10, border: "0.5px solid #97C459" }}>
                   <div style={{ fontSize: 13, color: "#27500A", fontWeight: 500, marginBottom: 6 }}>Mark as Won and create an order?</div>
+                  {openQuotes.length > 0 && (
+                    <div style={{ marginBottom: 10 }}>
+                      <div style={{ fontSize: 12, color: "#27500A", marginBottom: 4 }}>Start the order from a quote:</div>
+                      {openQuotes.map(q => (
+                        <label key={q._id} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#27500A", padding: "2px 0", cursor: "pointer" }}>
+                          <input type="radio" name={`wonq-${deal._id}`} checked={wonQuoteId === q._id} onChange={() => setWonQuoteId(q._id)} />
+                          <b>{q.number}</b> · {inrFull(q.total)} · <QuoteStatusPill status={q.status} />
+                        </label>
+                      ))}
+                      <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#27500A", padding: "2px 0", cursor: "pointer" }}>
+                        <input type="radio" name={`wonq-${deal._id}`} checked={wonQuoteId === ""} onChange={() => setWonQuoteId("")} /> Without a quote (blank order form)
+                      </label>
+                    </div>
+                  )}
                   <div style={{ display: "flex", gap: 8 }}>
                     <button onClick={() => setShowWonConfirm(false)} style={{ fontSize: 12, padding: "6px 14px", borderRadius: 8, border: "0.5px solid #97C459", background: "transparent", color: "#27500A", cursor: "pointer", fontFamily: "inherit" }}>Cancel</button>
                     {/*
@@ -375,12 +407,22 @@ function DealDetailModal({ deal, onUpdate, onDelete, onClose, onCreateOrder, rol
                       prefill always gets consumed and cleared. Still fully editable by the user
                       in Step 1 of the form before they submit.
                     */}
-                    <button onClick={async () => { await changeStage("Won"); onCreateOrder({ custName: deal.customerName, custPhone: deal.customerPhone || "", salesperson: deal.salesperson, channel: deal.channel || "Jodhpur" }); onClose(); }}
-                      style={{ fontSize: 12, padding: "6px 16px", borderRadius: 8, border: "none", background: "#27500A", color: "white", cursor: "pointer", fontFamily: "inherit", fontWeight: 500 }}>Won — Create order</button>
+                    <button onClick={async () => {
+                        const q = wonQuoteId && openQuotes.find(x => x._id === wonQuoteId);
+                        if (q) { setConverting(q); return; }
+                        await wonAndCreateOrder({ custName: deal.customerName, custPhone: deal.customerPhone || "", salesperson: deal.salesperson, channel: deal.channel || "Jodhpur", dealId: deal._id });
+                      }}
+                      style={{ fontSize: 12, padding: "6px 16px", borderRadius: 8, border: "none", background: "#27500A", color: "white", cursor: "pointer", fontFamily: "inherit", fontWeight: 500 }}>{wonQuoteId ? "Won — Continue with quote" : "Won — Create order"}</button>
                   </div>
                 </div>
               )}
             </div>
+          )}
+
+          {/* Quotations on this lead */}
+          {!editing && (
+            <QuotesSection deal={deal} role={role} quotes={quotes} error={quotesError} reload={reloadQuotes}
+              onDealChanged={onRefreshDeal} onConvert={q => setConverting(q)} />
           )}
 
           {/* Linked order — show or manually set */}
@@ -448,6 +490,10 @@ function DealDetailModal({ deal, onUpdate, onDelete, onClose, onCreateOrder, rol
           </div>
         </div>
       </div>
+      {converting && (
+        <ConvertQuoteModal quote={converting} deal={deal} onCancel={() => setConverting(null)}
+          onContinue={prefill => wonAndCreateOrder(prefill)} />
+      )}
     </div>
   );
 }
@@ -574,6 +620,16 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
   function handleUpdate(updated) {
     setDeals(prev => prev.map(d => d._id === updated._id ? updated : d));
     setOpenDeal(updated);
+  }
+
+  // After a quote is saved / copied / deleted the server updates the lead (estimated value, log).
+  async function refreshDeal(id) {
+    try {
+      const all = await api.fetchDeals();
+      setDeals(all);
+      const fresh = all.find(d => d._id === id);
+      if (fresh) setOpenDeal(prev => (prev && prev._id === id ? fresh : prev));
+    } catch {}
   }
 
   // Same as handleUpdate but without opening the deal window (used by the Today list).
@@ -768,7 +824,7 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
       )}
 
       {showNewDeal && <NewDealModal currentUser={currentUser} salespeople={salespeople} onSave={() => { setShowNewDeal(false); loadDeals(); }} onClose={() => setShowNewDeal(false)} />}
-      {openDeal && <DealDetailModal deal={openDeal} onUpdate={handleUpdate} onDelete={handleDelete} onClose={() => setOpenDeal(null)} onCreateOrder={onCreateOrder} role={role} salespeople={salespeople} />}
+      {openDeal && <DealDetailModal deal={openDeal} onUpdate={handleUpdate} onDelete={handleDelete} onClose={() => setOpenDeal(null)} onCreateOrder={onCreateOrder} onRefreshDeal={() => refreshDeal(openDeal._id)} role={role} salespeople={salespeople} />}
     </div>
   );
 }
