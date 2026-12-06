@@ -5,6 +5,15 @@
 
 const SALES = [
   {
+    id: "2026-12-06-local-expenses",
+    date: "6 Dec 2026",
+    title: "Local expenses and delivery",
+    items: [
+      { icon: "ti-receipt", title: "Local expenses", text: "Paid for last-mile delivery, extra polishing or a local vendor for an order? Add it on the order's new Local expenses tab. Only you and admins can see the lines you add, and you can edit or remove them any time." },
+      { icon: "ti-truck-delivery", title: "Mark delivery yourself", text: "Once an item is Dispatched you can mark it Delivered to warehouse, and then Delivered to customer when the customer confirms." },
+    ],
+  },
+  {
     id: "2026-11-26-nav",
     date: "26 Nov 2026",
     title: "Tidier tabs with new names",
@@ -36,6 +45,15 @@ const SALES = [
 ];
 
 const ADMIN = [
+  {
+    id: "2026-12-06-local-expenses",
+    date: "6 Dec 2026",
+    title: "Local expenses",
+    items: [
+      { icon: "ti-receipt", title: "Local expenses in Costs", text: "Salespeople can now add local costs to their orders (last-mile delivery, extra polishing, local vendors). You see every line, with who added it, in the order's Costs tab, and they count towards total cost and margin. Salespeople only see their own lines." },
+      { icon: "ti-truck-delivery", title: "Sales mark delivery", text: "Salespeople can now move their own stores' items from Dispatched to Delivered to warehouse and Delivered to customer." },
+    ],
+  },
   {
     id: "2026-11-26-nav",
     date: "26 Nov 2026",

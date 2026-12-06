@@ -1,6 +1,7 @@
 import { useState } from "react";
 import PrintView from "./PrintView";
 import CostApproval from "./CostApproval";
+import LocalExpensesPanel, { localExpenseTotal } from "./LocalExpenses";
 import { Badge, channelVariant, stageVariant, Btn, Card, SectionTitle, StatCard, formatCurrency, TimerPill, confirmAsync, channelLabel, TagSelect, canonicalTag } from "./ui";
 import { STAGES, IN_STOCK_START_STAGE } from "./data";
 import { useUploads, PendingTiles } from "./useUploads";
@@ -998,7 +999,9 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
 
   function canAdvance(stageIndex) {
     if (role === "admin") return true;
-    if (role === "sales" && stageIndex >= 7) return true;
+    // Sales take over once an item has left the factory: they mark it delivered to the warehouse
+    // and then to the customer (the store receives the goods, so the rep is the one who knows).
+    if (role === "sales" && stageIndex >= 6) return true;
     if (role === "qc" && stageIndex >= 4 && stageIndex <= 5) return true;
     return false;
   }
@@ -1187,7 +1190,7 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
                   title="Correct this item's stage — use if it was accidentally advanced or reverted"
                   style={{ fontSize: 11, padding: "3px 6px", borderRadius: 6, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-secondary)", fontFamily: "inherit", cursor: "pointer" }}
                 >
-                  {STAGES.map((s, i) => ({ s, i })).filter(({ i }) => visibleStage(item, i)).map(({ s, i }) => <option key={s} value={i}>{i}. {s}</option>)}
+                  {STAGES.map((s, i) => ({ s, i })).filter(({ i }) => visibleStage(item, i) && (role !== "sales" || i >= 6)).map(({ s, i }) => <option key={s} value={i}>{i}. {s}</option>)}
                 </select>
               )}
             </div>
@@ -1230,6 +1233,9 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
                             <button onClick={() => advanceItem(itemKey(item))} style={{ fontSize: 11, padding: "4px 12px", borderRadius: 7, border: "none", background: "#639922", color: "white", cursor: "pointer", fontFamily: "inherit", fontWeight: 500, display: "flex", alignItems: "center", gap: 4 }}>
                               <i className="ti ti-arrow-right" style={{ fontSize: 12 }} /> Proceed to finishing
                             </button>
+                          )}
+                          {isActive && role === "sales" && !userCanAdvance && item.stageIndex < 6 && (
+                            <span style={{ fontSize: 11, color: "var(--color-text-secondary)", fontStyle: "italic" }}>In production — you can mark delivery once it's Dispatched</span>
                           )}
                           {isActive && userCanAdvance && stageName === "Raw ready" && !item.rawPhotosApproved && (
                             <span style={{ fontSize: 11, color: "#BA7517", fontStyle: "italic" }}>Awaiting raw photo approval</span>
@@ -1503,11 +1509,17 @@ function VendorsTab({ order, vendors, role, onVendorClick }) {
         <>
           <div style={{ height: 0.5, background: "var(--color-border-tertiary)", margin: "16px 0" }} />
           <SectionTitle>Cost summary</SectionTitle>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 16 }}>
-            <StatCard label="Total vendor cost" value={formatCurrency(order.items.reduce((s, i) => s + (i.vendorCost || 0), 0))} />
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10, marginBottom: 16 }}>
+            <StatCard label="Total vendor cost" value={formatCurrency(totalVendorCost)} />
+            <StatCard label="Local expenses" value={formatCurrency(localExpenseTotal(order))} />
             <StatCard label="Order value" value={formatCurrency(order.value)} />
-            <StatCard label="Gross margin" value={formatCurrency(order.value - order.items.reduce((s, i) => s + (i.vendorCost || 0), 0))} valueColor="#27500A" sub={`${Math.round(((order.value - order.items.reduce((s,i)=>s+(i.vendorCost||0),0)) / order.value) * 100) || 0}%`} />
+            <StatCard label="Gross margin" value={formatCurrency(order.value - totalVendorCost - localExpenseTotal(order))} valueColor="#27500A" sub={`${Math.round(((order.value - totalVendorCost - localExpenseTotal(order)) / order.value) * 100) || 0}%`} />
           </div>
+          {role === "accountant" && (order.localExpenses || []).length > 0 && (
+            <div style={{ marginBottom: 16 }}>
+              <LocalExpensesPanel order={order} role="accountant" onUpdate={() => {}} />
+            </div>
+          )}
         </>
       )}
       {role === "admin" && (
@@ -1818,7 +1830,7 @@ export default function OrderDetail({ order, role, vendors, orders, onBack, onUp
   const canSeePayments = role === "admin" || role === "sales" || role === "accountant";
   const canSeeVendors = role === "admin" || role === "qc";
 
-  const tabs = ["Order info", "Line items", "Order tracker", ...(canSeeVendors ? ["Vendors & production"] : []), ...(canSeePayments ? ["Payments"] : []), ...(role === "admin" ? ["Costs"] : [])];
+  const tabs = ["Order info", "Line items", "Order tracker", ...(canSeeVendors ? ["Vendors & production"] : []), ...(canSeePayments ? ["Payments"] : []), ...(role === "sales" ? ["Local expenses"] : []), ...(role === "admin" ? ["Costs"] : [])];
 
   async function handleDeleteConfirmed() {
     await onDelete(order.id);
@@ -1875,6 +1887,7 @@ export default function OrderDetail({ order, role, vendors, orders, onBack, onUp
         {tab === "Order tracker" && <TrackerTab order={order} role={role} vendors={vendors} onUpdate={onUpdate} currentUser={currentUser} />}
         {tab === "Vendors & production" && canSeeVendors && <VendorsTab order={order} vendors={vendors} role={role} onVendorClick={onVendorClick} />}
         {tab === "Payments" && canSeePayments && <PaymentsTab order={order} role={role} onUpdate={onUpdate} />}
+        {tab === "Local expenses" && role === "sales" && <LocalExpensesPanel order={order} role={role} onUpdate={onUpdate} />}
         {tab === "Costs" && role === "admin" && <CostApproval order={order} role={role} onUpdate={onUpdate} />}
       </div>
     </div>

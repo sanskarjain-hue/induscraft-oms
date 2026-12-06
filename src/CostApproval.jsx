@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { formatCurrency } from "./ui";
+import LocalExpensesPanel, { localExpenseTotal } from "./LocalExpenses";
 
 const COST_FIELDS = [
   { key: "rawMaterial", label: "Raw material" },
@@ -21,10 +22,14 @@ export default function CostApproval({ order, role, onUpdate }) {
   const [editing, setEditing] = useState(false);
   const [localCosts, setLocalCosts] = useState(costs);
 
-  const totalCost = COST_FIELDS.reduce((s, f) => s + (parseFloat(localCosts[f.key] || 0)), 0);
+  // Local expenses added by salespeople count towards the order's cost (orders saved before the
+  // feature have none -> 0).
+  const localTotal = localExpenseTotal(order);
+  const breakdownTotal = COST_FIELDS.reduce((s, f) => s + (parseFloat(localCosts[f.key] || 0)), 0);
+  const totalCost = breakdownTotal + localTotal;
   const margin = order.value > 0 ? ((order.value - totalCost) / order.value) * 100 : 0;
   const belowMinimum = margin < MINIMUM_MARGIN;
-  const costsEntered = totalCost > 0;
+  const costsEntered = breakdownTotal > 0;
 
   function saveCosts() {
     const updated = { ...order, costs: localCosts, costApproved: false };
@@ -44,7 +49,15 @@ export default function CostApproval({ order, role, onUpdate }) {
 
   if (role !== "admin") return null;
 
+  const localLine = localTotal > 0 && (
+    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
+      <span style={{ color: "var(--color-text-secondary)" }}>Local expenses (added by sales)</span>
+      <span style={{ fontWeight: 500 }}>{formatCurrency(localTotal)}</span>
+    </div>
+  );
+
   return (
+    <div>
     <div style={{ border: "0.5px solid var(--color-border-tertiary)", borderRadius: 12, overflow: "hidden", marginBottom: 16 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", background: "var(--color-background-secondary)", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
         <div>
@@ -91,6 +104,7 @@ export default function CostApproval({ order, role, onUpdate }) {
 
             {/* Live margin preview */}
             <div style={{ padding: "10px 14px", borderRadius: 10, background: belowMinimum ? "#FCEBEB" : "#EAF3DE", border: `0.5px solid ${belowMinimum ? "#F09595" : "#97C459"}`, marginBottom: 12 }}>
+              {localLine}
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
                 <span style={{ color: "var(--color-text-secondary)" }}>Total cost</span>
                 <span style={{ fontWeight: 500 }}>{formatCurrency(totalCost)}</span>
@@ -137,6 +151,7 @@ export default function CostApproval({ order, role, onUpdate }) {
               ))}
             </div>
             <div style={{ padding: "10px 14px", borderRadius: 10, background: margin < MINIMUM_MARGIN ? "#FCEBEB" : "#EAF3DE", border: `0.5px solid ${margin < MINIMUM_MARGIN ? "#F09595" : "#97C459"}` }}>
+              {localLine}
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
                 <span>Total cost</span><span style={{ fontWeight: 500 }}>{formatCurrency(totalCost)}</span>
               </div>
@@ -162,9 +177,12 @@ export default function CostApproval({ order, role, onUpdate }) {
         ) : (
           <div style={{ fontSize: 13, color: "var(--color-text-secondary)", padding: "8px 0" }}>
             No costs entered yet. Click "Enter costs" to add cost breakdown for this order.
+            {localTotal > 0 && <> Local expenses so far: {formatCurrency(localTotal)}.</>}
           </div>
         )}
       </div>
+    </div>
+    <LocalExpensesPanel order={order} role="admin" onUpdate={onUpdate} />
     </div>
   );
 }
