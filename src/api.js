@@ -457,6 +457,10 @@ export async function saveCommissionConfig(config) {
 export async function fetchOverview(month) {
   return apiFetch(`/overview${month ? `?month=${encodeURIComponent(month)}` : ""}`);
 }
+// The rows behind one Business figure (same maths as the figure, so they add up to it).
+export async function fetchOverviewDetail(month, metric, key = "") {
+  return apiFetch(`/overview/detail?month=${encodeURIComponent(month)}&metric=${encodeURIComponent(metric)}&key=${encodeURIComponent(key)}`);
+}
 
 // ── ORDER REVIEW (admin): who earns commission from which orders, and flags ──
 export async function fetchPersonOrders(month, key) {

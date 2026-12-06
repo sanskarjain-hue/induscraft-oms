@@ -1,4 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import { useSticky, takeOnce } from "./sticky";
+import { Drill } from "./DetailPanel";
 import * as api from "./api";
 import { formatCurrency } from "./ui";
 import TodayView from "./TodayView";
@@ -29,6 +31,20 @@ const VALUE_RANGES = [
   { label: "₹5L+", min: 500000, max: Infinity },
 ];
 
+// Quick filters that a summary figure elsewhere can open Leads with. Each one decides its own
+// set of deals (whatever the Table/Closed view), so the list matches the figure exactly.
+const COLD_DAYS = 7; // same rule as Targets and Business: no contact (or created) 7+ days ago
+const isCold = d => {
+  const last = d.lastContacted || d.createdAt;
+  return !!last && Math.floor((Date.now() - new Date(last)) / 86400000) >= COLD_DAYS;
+};
+const QUICK = {
+  cold: { label: `No contact in ${COLD_DAYS}+ days`, match: d => ACTIVE_STAGES.includes(d.stage) && isCold(d) },
+  // Targets' "Going cold" tile leaves out deals already moved to the Cold stage.
+  cooling: { label: `Going cold: no contact in ${COLD_DAYS}+ days, not yet Cold`, match: d => ACTIVE_STAGES.includes(d.stage) && d.stage !== "Cold" && isCold(d) },
+  value: { label: "Pipeline value (Negotiation & Won)", match: d => QUOTED_PLUS.includes(d.stage) },
+};
+
 function daysSince(dateStr) {
   if (!dateStr) return null;
   return Math.floor((new Date() - new Date(dateStr)) / (1000 * 60 * 60 * 24));
@@ -44,7 +60,7 @@ function StagePill({ stage }) {
 }
 
 // ── STATS HEADER ──────────────────────────────────────────
-function StatsHeader({ deals, role }) {
+function StatsHeader({ deals, role, onFilter }) {
   const activeDeals = deals.filter(d => ACTIVE_STAGES.includes(d.stage));
   const closedDeals = deals.filter(d => d.stage === "Won" || d.stage === "Lost");
   const wonDeals = deals.filter(d => d.stage === "Won");
@@ -82,16 +98,17 @@ function StatsHeader({ deals, role }) {
       {/* Top KPIs */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10, marginBottom: 12 }}>
         {[
-          { label: "Pipeline value", value: formatCurrency(pipelineValue), sub: "Negotiation & Won", color: "#27500A" },
-          { label: "Total estimated", value: formatCurrency(totalEstimated), sub: "All active deals", color: "var(--color-text-primary)" },
-          { label: "Active deals", value: activeDeals.length, sub: `${closedDeals.length} closed`, color: "var(--color-text-primary)" },
-          { label: "Won", value: wonDeals.length, sub: closedDeals.length > 0 ? `${Math.round(wonDeals.length / closedDeals.length * 100)}% close rate` : "No closed deals", color: "#27500A" },
+          { label: "Pipeline value", value: formatCurrency(pipelineValue), sub: "Negotiation & Won", color: "#27500A", go: { view: "table", fQuick: "value" } },
+          { label: "Total estimated", value: formatCurrency(totalEstimated), sub: "All active deals", color: "var(--color-text-primary)", go: { view: "table" } },
+          { label: "Active deals", value: activeDeals.length, sub: `${closedDeals.length} closed`, color: "var(--color-text-primary)", go: { view: "table" } },
+          { label: "Won", value: wonDeals.length, sub: closedDeals.length > 0 ? `${Math.round(wonDeals.length / closedDeals.length * 100)}% close rate` : "No closed deals", color: "#27500A", go: { view: "closed", fStage: "Won" } },
         ].map(k => (
-          <div key={k.label} style={{ background: "var(--color-background-primary)", border: "0.5px solid var(--color-border-tertiary)", borderRadius: 10, padding: "14px 16px" }}>
+          <Drill key={k.label} block onClick={() => onFilter(k.go)} label={`Show ${k.label.toLowerCase()} in the list below`}
+            style={{ background: "var(--color-background-primary)", border: "0.5px solid var(--color-border-tertiary)", borderRadius: 10, padding: "14px 16px" }}>
             <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginBottom: 5 }}>{k.label}</div>
             <div style={{ fontSize: 22, fontWeight: 600, color: k.color }}>{k.value}</div>
             <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginTop: 3 }}>{k.sub}</div>
-          </div>
+          </Drill>
         ))}
       </div>
 
@@ -103,8 +120,14 @@ function StatsHeader({ deals, role }) {
             {channelStats.map(c => (
               <div key={c.channel} style={{ flex: 1, minWidth: 120, padding: "10px 12px", background: "var(--color-background-secondary)", borderRadius: 8 }}>
                 <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 4 }}>{c.channel}</div>
-                <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>{c.active} active · {c.won} won</div>
-                {c.value > 0 && <div style={{ fontSize: 12, fontWeight: 500, color: "#27500A", marginTop: 3 }}>{formatCurrency(c.value)}</div>}
+                <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>
+                  <Drill onClick={() => onFilter({ view: "table", fChannel: c.channel })} label={`Show ${c.channel} active deals`}>{c.active} active</Drill>
+                  {" · "}
+                  <Drill onClick={() => onFilter({ view: "closed", fStage: "Won", fChannel: c.channel })} label={`Show ${c.channel} won deals`}>{c.won} won</Drill>
+                </div>
+                {c.value > 0 && <div style={{ fontSize: 12, fontWeight: 500, color: "#27500A", marginTop: 3 }}>
+                  <Drill onClick={() => onFilter({ view: "table", fQuick: "value", fChannel: c.channel })} label={`Show ${c.channel} deals in Negotiation or Won`}>{formatCurrency(c.value)}</Drill>
+                </div>}
               </div>
             ))}
           </div>
@@ -122,7 +145,11 @@ function StatsHeader({ deals, role }) {
                 <div key={s.sp} style={{ padding: "8px 12px", background: "var(--color-background-secondary)", borderRadius: 8, display: "flex", alignItems: "center", gap: 10 }}>
                   <div>
                     <div style={{ fontSize: 12, fontWeight: 500 }}>{s.sp}</div>
-                    <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>{s.active} active · {s.won}/{s.total} won</div>
+                    <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>
+                      <Drill onClick={() => onFilter({ view: "table", fSalesperson: s.sp })} label={`Show ${s.sp}'s active deals`}>{s.active} active</Drill>
+                      {" · "}
+                      <Drill onClick={() => onFilter({ view: "closed", fStage: "Won", fSalesperson: s.sp })} label={`Show ${s.sp}'s won deals`}>{s.won}/{s.total} won</Drill>
+                    </div>
                   </div>
                   <div style={{ fontSize: 16, fontWeight: 700, color: rate > 20 ? "#27500A" : rate > 10 ? "#633806" : "var(--color-text-secondary)" }}>
                     {rate}%
@@ -711,25 +738,40 @@ function StaleDealsModal({ onClose, onDone }) {
 export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales }) {
   const [deals, setDeals] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [view, setView] = useState(role === "sales" ? "today" : "table"); // today | table | kanban | closed
+  const [view, setView] = useSticky("leads", "view", role === "sales" ? "today" : "table"); // today | table | kanban | closed
   const [showNewDeal, setShowNewDeal] = useState(false);
   const [showStale, setShowStale] = useState(false);
   const [openDeal, setOpenDeal] = useState(null);
-  const [sortCol, setSortCol] = useState("lastContacted");
-  const [sortDir, setSortDir] = useState("desc");
+  const [sortCol, setSortCol] = useSticky("leads", "sortCol", "lastContacted");
+  const [sortDir, setSortDir] = useSticky("leads", "sortDir", "desc");
 
   // Filters
-  const [fChannel, setFChannel] = useState("All");
-  const [fSalesperson, setFSalesperson] = useState("All");
-  const [fStage, setFStage] = useState("All");
-  const [fValue, setFValue] = useState(0); // index into VALUE_RANGES
-  const [fSearch, setFSearch] = useState("");
+  const [fChannel, setFChannel] = useSticky("leads", "fChannel", "All");
+  const [fSalesperson, setFSalesperson] = useSticky("leads", "fSalesperson", "All");
+  const [fStage, setFStage] = useSticky("leads", "fStage", "All");
+  const [fValue, setFValue] = useSticky("leads", "fValue", 0); // index into VALUE_RANGES
+  const [fSearch, setFSearch] = useSticky("leads", "fSearch", "");
+  const [fQuick, setFQuick] = useSticky("leads", "fQuick", ""); // "" | key of QUICK
+
+  // A figure clicked here (or elsewhere) sets every filter at once; anything not named resets.
+  function applyFilter(f) {
+    setView(f.view || "table");
+    setFChannel(f.fChannel || "All"); setFSalesperson(f.fSalesperson || "All"); setFStage(f.fStage || "All");
+    setFValue(0); setFSearch(""); setFQuick(f.fQuick || "");
+  }
+  function clearFilters() { setFChannel("All"); setFSalesperson("All"); setFStage("All"); setFValue(0); setFSearch(""); setFQuick(""); }
 
   useEffect(() => { loadDeals(); }, []);
 
   async function loadDeals() {
     setLoading(true);
-    try { setDeals(await api.fetchDeals()); } finally { setLoading(false); }
+    try {
+      const all = await api.fetchDeals();
+      setDeals(all);
+      // A deal picked from a list on another page (e.g. Business) opens once Leads has loaded.
+      const want = takeOnce("leads", "openDealId");
+      if (want) { const d = all.find(x => x._id === want); if (d) setOpenDeal(d); }
+    } finally { setLoading(false); }
   }
 
   function handleDelete(id) {
@@ -788,7 +830,8 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
 
   const vr = VALUE_RANGES[fValue];
   const filtered = useMemo(() => {
-    const base = view === "closed" ? closedDeals : activeDeals;
+    const quick = QUICK[fQuick];
+    const base = quick ? deals.filter(quick.match) : view === "closed" ? closedDeals : activeDeals;
     return base.filter(d => {
       if (fChannel !== "All" && d.channel !== fChannel) return false;
       if (fSalesperson !== "All" && d.salesperson !== fSalesperson) return false;
@@ -802,7 +845,8 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
       if (sortCol === "estimatedValue") { av = a.estimatedValue || 0; bv = b.estimatedValue || 0; }
       return sortDir === "asc" ? (av > bv ? 1 : -1) : (av < bv ? 1 : -1);
     });
-  }, [deals, view, fChannel, fSalesperson, fStage, fValue, fSearch, sortCol, sortDir]);
+  }, [deals, view, fChannel, fSalesperson, fStage, fValue, fSearch, fQuick, sortCol, sortDir]);
+  const filteredValue = filtered.reduce((s, d) => s + (d.estimatedValue || 0), 0);
 
   function toggleSort(col) {
     if (sortCol === col) setSortDir(d => d === "asc" ? "desc" : "asc");
@@ -846,7 +890,7 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
       {role === "sales" && onOpenSales && <MeterStrip onOpen={onOpenSales} />}
 
       {/* Stats header — admin only */}
-      {!loading && <StatsHeader deals={deals} role={role} />}
+      {!loading && <StatsHeader deals={deals} role={role} onFilter={applyFilter} />}
 
       {/* Filter bar */}
       <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap", alignItems: "center" }}>
@@ -864,18 +908,24 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
         )}
         <select value={fStage} onChange={e => setFStage(e.target.value)} style={{ fontSize: 12, padding: "6px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-primary)", fontFamily: "inherit" }}>
           <option value="All">All stages</option>
-          {(view === "closed" ? ["Won", "Lost"] : ACTIVE_STAGES).map(s => <option key={s}>{s}</option>)}
+          {(QUICK[fQuick] ? [...ACTIVE_STAGES, "Won", "Lost"] : view === "closed" ? ["Won", "Lost"] : ACTIVE_STAGES).map(s => <option key={s}>{s}</option>)}
         </select>
         <select value={fValue} onChange={e => setFValue(Number(e.target.value))} style={{ fontSize: 12, padding: "6px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-primary)", fontFamily: "inherit" }}>
           {VALUE_RANGES.map((r, i) => <option key={i} value={i}>{r.label}</option>)}
         </select>
-        {(fChannel !== "All" || fSalesperson !== "All" || fStage !== "All" || fValue !== 0 || fSearch) && (
-          <button onClick={() => { setFChannel("All"); setFSalesperson("All"); setFStage("All"); setFValue(0); setFSearch(""); }}
+        {QUICK[fQuick] && (
+          <span style={{ fontSize: 12, padding: "5px 6px 5px 10px", borderRadius: 8, background: "var(--color-background-info)", color: "var(--color-text-info)", display: "inline-flex", alignItems: "center", gap: 4 }}>
+            {QUICK[fQuick].label}
+            <button onClick={() => setFQuick("")} aria-label={`Remove filter ${QUICK[fQuick].label}`} style={{ background: "none", border: "none", cursor: "pointer", color: "inherit", padding: 0, display: "flex" }}><i className="ti ti-x" style={{ fontSize: 13 }} /></button>
+          </span>
+        )}
+        {(fChannel !== "All" || fSalesperson !== "All" || fStage !== "All" || fValue !== 0 || fSearch || fQuick) && (
+          <button onClick={clearFilters}
             style={{ fontSize: 12, padding: "6px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "transparent", color: "var(--color-text-secondary)", cursor: "pointer", fontFamily: "inherit" }}>
             Clear filters
           </button>
         )}
-        <span style={{ fontSize: 12, color: "var(--color-text-secondary)", marginLeft: "auto" }}>{filtered.length} deals</span>
+        <span data-testid="leads-count" style={{ fontSize: 12, color: "var(--color-text-secondary)", marginLeft: "auto" }}>{filtered.length} {filtered.length === 1 ? "deal" : "deals"}{filteredValue > 0 ? ` · ${formatCurrency(filteredValue)}` : ""}</span>
       </div>
 
       {loading ? (

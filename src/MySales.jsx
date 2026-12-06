@@ -1,6 +1,8 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import * as api from "./api";
 import PersonOrders from "./PersonOrders";
+import { Drill } from "./DetailPanel";
+import { useSticky } from "./sticky";
 
 // ── formatting ────────────────────────────────────────────
 const inr = n => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
@@ -27,7 +29,7 @@ function Chip({ bg, fg, children }) {
 }
 
 // ── the meter ─────────────────────────────────────────────
-function Meter({ me, prev, config, calendar, title, showTitle }) {
+function Meter({ me, prev, config, calendar, title, showTitle, onShow }) {
   const slabs = config.slabs;
   const max = slabs[slabs.length - 1].from;
   const pct = v => Math.max(0, Math.min(100, (v / max) * 100));
@@ -41,7 +43,7 @@ function Meter({ me, prev, config, calendar, title, showTitle }) {
   return (
     <div style={CARD}>
       {showTitle && <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 10 }}>{title}</div>}
-      <div style={{ fontSize: 30, fontWeight: 500, lineHeight: 1.1 }}>{inr(me.commission)}</div>
+      <div style={{ fontSize: 30, fontWeight: 500, lineHeight: 1.1 }}><Drill onClick={me.orderCount ? () => onShow("all") : null} label="Show the orders behind this commission">{inr(me.commission)}</Drill></div>
       <div style={{ fontSize: 13, ...MUTED, marginTop: 2 }}>commission {calendar.isCurrent ? "this month" : "that month"}</div>
 
       {me.payouts && me.payouts.length > 0 && (
@@ -54,8 +56,8 @@ function Meter({ me, prev, config, calendar, title, showTitle }) {
 
       {!empty && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
-          <Chip bg="#EAF3DE" fg="#27500A">{inr(me.earned)} earned</Chip>
-          {me.pending > 0 && <Chip bg="#FAEEDA" fg="#633806">{inr(me.pending)} waiting on delivery</Chip>}
+          <Drill onClick={() => onShow("delivered")} label="Show delivered orders"><Chip bg="#EAF3DE" fg="#27500A">{inr(me.earned)} earned</Chip></Drill>
+          {me.pending > 0 && <Drill onClick={() => onShow("progress")} label="Show orders waiting on delivery"><Chip bg="#FAEEDA" fg="#633806">{inr(me.pending)} waiting on delivery</Chip></Drill>}
         </div>
       )}
 
@@ -87,7 +89,11 @@ function Meter({ me, prev, config, calendar, title, showTitle }) {
       <div style={{ fontSize: 12, ...MUTED, marginTop: 2 }}>
         {empty
           ? (calendar.isCurrent ? "No orders yet this month. Your first order starts the meter." : "No orders that month.")
-          : `${money(me.sales)} sold${me.deliveredSales > 0 ? `: ${money(me.deliveredSales)} delivered` : ""}${me.sales - me.deliveredSales > 0 ? `${me.deliveredSales > 0 ? "," : ":"} ${money(me.sales - me.deliveredSales)} in progress` : ""}`}
+          : <>
+              <Drill onClick={() => onShow("all")} label="Show all your orders this month">{money(me.sales)} sold</Drill>
+              {me.deliveredSales > 0 && <>: <Drill onClick={() => onShow("delivered")} label="Show delivered orders">{money(me.deliveredSales)} delivered</Drill></>}
+              {me.sales - me.deliveredSales > 0 && <>{me.deliveredSales > 0 ? "," : ":"} <Drill onClick={() => onShow("progress")} label="Show orders in progress">{money(me.sales - me.deliveredSales)} in progress</Drill></>}
+            </>}
       </div>
 
       {calendar.isCurrent && me.next && !empty && (
@@ -117,14 +123,14 @@ function Meter({ me, prev, config, calendar, title, showTitle }) {
   );
 }
 
-function PipelineCards({ pipeline, onOpenPipeline }) {
+function PipelineCards({ pipeline, onOpenPipeline, onOpenLeads }) {
   const n = pipeline.negotiation, c = pipeline.goingCold;
   const TILE = { ...CARD, padding: 12, minWidth: 0 };
   const LABEL = { fontSize: 12, ...MUTED };
   return (
     <>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
-        <div style={TILE}>
+        <Drill block onClick={n.count > 0 && onOpenLeads ? () => onOpenLeads({ view: "table", fStage: "Negotiation" }) : null} label="Show your deals in negotiation in Leads" style={TILE}>
           <div style={LABEL}><i className="ti ti-target-arrow" style={{ fontSize: 15, verticalAlign: -3, marginRight: 3 }} aria-hidden="true" />In negotiation</div>
           {n.count === 0 ? (
             <>
@@ -144,8 +150,8 @@ function PipelineCards({ pipeline, onOpenPipeline }) {
               </div>
             </>
           )}
-        </div>
-        <div style={TILE}>
+        </Drill>
+        <Drill block onClick={c.count > 0 && onOpenLeads ? () => onOpenLeads({ view: "table", fQuick: "cooling" }) : null} label="Show your deals going cold in Leads" style={TILE}>
           <div style={LABEL}><i className="ti ti-clock-exclamation" style={{ fontSize: 15, verticalAlign: -3, marginRight: 3 }} aria-hidden="true" />Going cold</div>
           {c.count === 0 ? (
             <>
@@ -158,7 +164,7 @@ function PipelineCards({ pipeline, onOpenPipeline }) {
               <div style={{ fontSize: 12, ...MUTED, marginTop: 2 }}>{c.value > 0 ? `${money(c.value)}, ` : ""}no contact in {c.days}+ days. Call today.</div>
             </>
           )}
-        </div>
+        </Drill>
       </div>
       {onOpenPipeline && (
         <button onClick={onOpenPipeline} style={{ alignSelf: "flex-start", background: "none", border: "none", cursor: "pointer", color: "var(--color-text-info)", fontSize: 13, fontFamily: "inherit", padding: 0 }}>
@@ -169,13 +175,28 @@ function PipelineCards({ pipeline, onOpenPipeline }) {
   );
 }
 
-function OrdersCard({ me, rate }) {
+const ORDER_FILTERS = [["all", "All"], ["delivered", "Delivered"], ["progress", "In progress"]];
+
+const OrdersCard = ({ me, rate, filter, setFilter, onOrderClick, cardRef }) => {
   if (!me.orders || me.orders.length === 0) return null;
+  const shown = me.orders.filter(o => filter === "delivered" ? o.delivered : filter === "progress" ? !o.delivered : true);
+  const sumV = shown.reduce((s, o) => s + Number(o.value || 0), 0), sumC = shown.reduce((s, o) => s + Number(o.commission || 0), 0);
   return (
-    <div style={{ ...CARD, padding: "4px 16px" }}>
-      <div style={{ fontSize: 13, fontWeight: 600, padding: "12px 0 6px" }}>Your orders ({me.orders.length})</div>
-      {me.orders.map(o => (
-        <div key={o.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "0.5px solid var(--color-border-tertiary)" }}>
+    <div ref={cardRef} style={{ ...CARD, padding: "4px 16px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "12px 0 6px" }}>
+        <div style={{ fontSize: 13, fontWeight: 600 }}>Your orders ({me.orders.length})</div>
+        <div style={{ display: "flex", gap: 4 }}>
+          {ORDER_FILTERS.map(([id, label]) => (
+            <button key={id} onClick={() => setFilter(id)} aria-pressed={filter === id}
+              style={{ fontSize: 11, padding: "3px 9px", borderRadius: 7, border: "0.5px solid var(--color-border-secondary)", cursor: "pointer", fontFamily: "inherit", background: filter === id ? "var(--color-text-primary)" : "transparent", color: filter === id ? "var(--color-background-primary)" : "var(--color-text-secondary)" }}>{label}</button>
+          ))}
+        </div>
+      </div>
+      {shown.length === 0 && <div style={{ fontSize: 13, ...MUTED, padding: "12px 0", borderTop: "0.5px solid var(--color-border-tertiary)" }}>No orders here.</div>}
+      {shown.map(o => (
+        <div key={o.id} role={onOrderClick ? "button" : undefined} tabIndex={onOrderClick ? 0 : undefined} className={onOrderClick ? "drill drill-block" : undefined}
+          onClick={onOrderClick ? () => onOrderClick(o.id) : undefined} onKeyDown={onOrderClick ? e => { if (e.key === "Enter") onOrderClick(o.id); } : undefined}
+          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "0.5px solid var(--color-border-tertiary)" }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.customer || "Customer"}</div>
             <div style={{ fontSize: 12, ...MUTED }}>{o.id} · {money(o.value)}</div>
@@ -189,10 +210,15 @@ function OrdersCard({ me, rate }) {
           </div>
         </div>
       ))}
+      {shown.length > 0 && (
+        <div data-testid="orders-total" style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "8px 0 10px", borderTop: "0.5px solid var(--color-border-tertiary)", ...MUTED }}>
+          <span>{shown.length} {plural(shown.length, "order", "orders")} · {inr(sumV)}</span><span>commission {inr(sumC)}</span>
+        </div>
+      )}
       {rate === 0 && <div style={{ fontSize: 11, ...MUTED, padding: "0 0 10px" }}>Commission shows once you pass the first slab.</div>}
     </div>
   );
-}
+};
 
 function TeamCard({ people, unmatched, monthName, onOpenPerson }) {
   return (
@@ -231,8 +257,12 @@ function TeamCard({ people, unmatched, monthName, onOpenPerson }) {
 }
 
 // ── page ──────────────────────────────────────────────────
-export default function MySales({ role, onOpenPipeline }) {
-  const [month, setMonth] = useState(null); // null = this month (the server decides what that is)
+export default function MySales({ role, onOpenPipeline, onOpenLeads, onOrderClick }) {
+  const [month, setMonth] = useSticky("targets", "month", null); // null = this month (the server decides what that is)
+  const [orderFilter, setOrderFilter] = useSticky("targets", "orderFilter", "all");
+  const ordersRef = useRef(null);
+  // A figure on the meter filters "Your orders" below and scrolls to it.
+  const showOrders = f => { setOrderFilter(f); setTimeout(() => ordersRef.current && ordersRef.current.scrollIntoView({ behavior: "smooth", block: "start" }), 0); };
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
@@ -280,9 +310,9 @@ export default function MySales({ role, onOpenPipeline }) {
           {isAdmin && <TeamCard people={data.people || []} unmatched={data.unmatched} monthName={monthLabel(data.month)} onOpenPerson={setReviewing} />}
           {showOwn && (
             <>
-              <Meter me={data.me} prev={data.prev} config={data.config} calendar={data.calendar} title="Your meter" showTitle={isAdmin} />
-              {data.pipeline && <PipelineCards pipeline={data.pipeline} onOpenPipeline={onOpenPipeline} />}
-              <OrdersCard me={data.me} rate={data.me.rate} />
+              <Meter me={data.me} prev={data.prev} config={data.config} calendar={data.calendar} title="Your meter" showTitle={isAdmin} onShow={showOrders} />
+              {data.pipeline && <PipelineCards pipeline={data.pipeline} onOpenPipeline={onOpenPipeline} onOpenLeads={onOpenLeads} />}
+              <OrdersCard me={data.me} rate={data.me.rate} filter={orderFilter} setFilter={setOrderFilter} onOrderClick={onOrderClick} cardRef={ordersRef} />
             </>
           )}
           <div style={{ fontSize: 11, ...MUTED, padding: "2px 2px 0" }}>

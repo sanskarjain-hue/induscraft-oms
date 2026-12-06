@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSticky } from "./sticky";
 import {
   Badge, channelVariant, stageVariant, delayStatus, DelayDot, formatCurrency, isNewOrder, isPastOrder,
   orderStage, stageBucket, getOrderAttention, urgencyScore, daysOverdue,
@@ -10,17 +11,17 @@ import { STAGES, CHANNELS } from "./data";
 const ATTENTION_ORDER = ["vendor", "raw", "warehouse", "qcfail"];
 
 export default function Dashboard({ orders, role, onOrderClick }) {
-  const [channelFilter, setChannelFilter] = useState("All");
+  const [channelFilter, setChannelFilter] = useSticky("home", "channelFilter", "All");
   // "All" | "__untagged__" | a tag name. Only meaningful for B2B orders — see
   // showTagFilter below, same convention as OrdersList.
-  const [tagFilter, setTagFilter] = useState("All");
-  const [stageFilter, setStageFilter] = useState("All");
-  const [statFilter, setStatFilter] = useState(null);
-  const [attentionFilter, setAttentionFilter] = useState(null);
-  const [search, setSearch] = useState("");
+  const [tagFilter, setTagFilter] = useSticky("home", "tagFilter", "All");
+  const [stageFilter, setStageFilter] = useSticky("home", "stageFilter", "All");
+  const [statFilter, setStatFilter] = useSticky("home", "statFilter", null);
+  const [attentionFilter, setAttentionFilter] = useSticky("home", "attentionFilter", null);
+  const [search, setSearch] = useSticky("home", "search", "");
   // Default: most urgent first (overdue, then blocked at a gate, then nearest delivery date).
-  const [sortBy, setSortBy] = useState("urgency");
-  const [sortDir, setSortDir] = useState("desc");
+  const [sortBy, setSortBy] = useSticky("home", "sortBy", "urgency");
+  const [sortDir, setSortDir] = useSticky("home", "sortDir", "desc");
 
   const today = startOfToday();
   const activeOrders = orders.filter(o => o.status !== "archived" && !isPastOrder(o));

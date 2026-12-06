@@ -230,6 +230,28 @@ div[style*="position: fixed"][style*="rgba(0"]:not(.print-overlay) { animation: 
   .navg-chev { display: none; }
 }
 
+/* ── CLICKABLE FIGURES + DETAIL PANEL (DetailPanel.jsx) ────────── */
+.drill { cursor: pointer; border-radius: 4px; text-decoration: underline dotted transparent; text-underline-offset: 3px; transition: text-decoration-color var(--dur) var(--ease-out), background-color var(--dur) var(--ease-out); }
+.drill:hover, .drill:focus-visible { text-decoration-color: currentColor; outline: none; }
+.drill-block { display: block; text-decoration: none; }
+.drill-block:hover, .drill-block:focus-visible { background: var(--color-background-secondary); text-decoration: none; }
+.drill-block:focus-visible { box-shadow: 0 0 0 2px var(--color-border-info, #85B7EB); }
+.drill-chev { font-size: 12px; margin-left: 3px; vertical-align: -1px; color: var(--color-text-secondary); opacity: 0.6; }
+.drill:hover .drill-chev { opacity: 1; }
+.detail-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.35); z-index: 3000; display: flex; justify-content: flex-end; animation: fade-in var(--dur) ease-out; }
+.detail-panel { background: var(--color-background-primary); color: var(--color-text-primary); width: 100%; max-width: 560px; height: 100%; display: flex; flex-direction: column; box-shadow: -12px 0 40px rgba(0,0,0,0.18); animation: panel-in var(--dur) var(--ease-out); }
+@keyframes panel-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes sheet-in { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.detail-table { display: table !important; white-space: normal !important; }
+.detail-row-click { cursor: pointer; }
+.detail-row-click:hover, .detail-row-click:focus-visible { background: var(--color-background-secondary); outline: none; }
+@media (max-width: 640px) {
+  .detail-backdrop { align-items: flex-end; }
+  .detail-panel { max-width: none; height: auto; max-height: 85vh; border-radius: 16px 16px 0 0; animation-name: sheet-in; }
+  .detail-table { font-size: 12px; display: table !important; white-space: normal !important; }
+  .detail-wide { display: none; }
+}
+
 /* ── ACCESSIBILITY: honour "reduce motion" ─────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

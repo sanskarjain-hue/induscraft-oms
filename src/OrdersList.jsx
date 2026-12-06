@@ -1,14 +1,15 @@
 import { useState, useEffect } from "react";
+import { useSticky } from "./sticky";
 import { Badge, channelVariant, stageVariant, delayStatus, DelayDot, formatCurrency, isNewOrder, isPastOrder, firstItemImageSrc, daysOverdue, startOfToday, channelLabel, collectB2BTags } from "./ui";
 import { STAGES, channelsFor } from "./data";
 import NewOrderForm from "./NewOrderForm";
 
 export default function OrdersList({ orders, vendors, role, onOrderClick, onNewOrder, prefill, onPrefillUsed, currentUser }) {
-  const [channelFilter, setChannelFilter] = useState("All");
+  const [channelFilter, setChannelFilter] = useSticky("orders", "channelFilter", "All");
   // "All" | "__untagged__" | a tag name. Only meaningful for B2B orders, so the
   // control is hidden (and reset) whenever a non-B2B channel is selected.
-  const [tagFilter, setTagFilter] = useState("All");
-  const [search, setSearch] = useState("");
+  const [tagFilter, setTagFilter] = useSticky("orders", "tagFilter", "All");
+  const [search, setSearch] = useSticky("orders", "search", "");
   const [showForm, setShowForm] = useState(false);
 
   // Auto-open form when a prefill arrives from Pipeline won deal
