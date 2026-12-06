@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { channelsFor, STAGES, IN_STOCK_START_STAGE } from "./data";
-import { fetchNextOrderId, lookupCustomer, uploadFile, fetchUsers } from "./api";
+import { fetchNextOrderId, lookupCustomer, uploadFile, fetchUsers, acceptQuote, updateDeal } from "./api";
 import { formatCurrency, channelLabel, TagSelect, canonicalTag } from "./ui";
 
 const CHANNEL_PREFIXES = {
@@ -328,13 +328,22 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
   // Step 2 — Customer
   const [custName, setCustName] = useState(prefill?.custName || "");
   const [custPhone, setCustPhone] = useState(prefill?.custPhone || "");
-  const [custAddress, setCustAddress] = useState("");
+  const [custAddress, setCustAddress] = useState(prefill?.custAddress || "");
 
-  // Step 4 — Line items
-  const [items, setItems] = useState([emptyItem()]);
+  // Step 4 — Line items. A converted quotation arrives with its items (name, qty, unit price,
+  // wood, remarks, photo); everything stays editable, and items can be added or removed as usual.
+  const [items, setItems] = useState(() =>
+    Array.isArray(prefill?.items) && prefill.items.length
+      ? prefill.items.map(it => ({ ...emptyItem(), ...it, price: it.price === undefined ? "" : String(it.price), images: cleanFiles(it.images) }))
+      : [emptyItem()]
+  );
 
   // Step 5 — Notes & delivery
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(prefill?.notes || "");
+
+  // Where this order came from, kept after the prefill is cleared: once the order is saved,
+  // the quotation is marked Accepted and the order is linked to the lead.
+  const sourceRef = useRef(prefill ? { quoteId: prefill.quoteId || null, dealId: prefill.dealId || null } : null);
   const [originalDelivery, setOriginalDelivery] = useState("");
 
   const [errors, setErrors] = useState({});
@@ -365,8 +374,10 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
     }).catch(() => {});
   }, []);
 
-  // Check for existing draft on mount
+  // Check for existing draft on mount (not when opened from a lead or quotation: restoring an
+  // unrelated draft would replace what was just filled in).
   useEffect(() => {
+    if (sourceRef.current && (sourceRef.current.quoteId || sourceRef.current.dealId)) return;
     try {
       const saved = localStorage.getItem(DRAFT_KEY);
       if (saved) setHasDraft(true);
@@ -623,6 +634,13 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
     try {
       await onSave(newOrder);
       clearDraftOnSave();
+      // The order is saved; linking it back is best-effort (the lead window can still link it by hand).
+      const src = sourceRef.current;
+      if (src && src.quoteId) {
+        acceptQuote(src.quoteId, orderId).catch(e => console.warn("Order saved, but the quotation could not be marked accepted:", e && e.message));
+      } else if (src && src.dealId) {
+        updateDeal(src.dealId, { linkedOrderId: orderId }).catch(e => console.warn("Order saved, but it could not be linked to the lead:", e && e.message));
+      }
     } catch (err) {
       if (err && err.code === "DUPLICATE_ID") {
         setSubmitError(`${err.message} A fresh ID has been suggested — you can check it on step 1 — then press Create order again.`);

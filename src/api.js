@@ -315,6 +315,41 @@ export async function savePaymentAccounts(accounts) {
   });
 }
 
+// Company details printed on quotations (one set for the whole business).
+export async function fetchCompany() {
+  return apiFetch("/settings/company"); // { company }
+}
+
+export async function saveCompany(company) {
+  return apiFetch("/settings/company", { method: "PUT", body: JSON.stringify({ company }) });
+}
+
+// ── QUOTATIONS (each belongs to a lead in the pipeline) ───
+export async function fetchQuotes(dealId) {
+  return apiFetch(`/quotes?dealId=${encodeURIComponent(dealId)}`);
+}
+
+export async function createQuote(data) {
+  return apiFetch("/quotes", { method: "POST", body: JSON.stringify(data) });
+}
+
+export async function updateQuote(id, data) {
+  return apiFetch(`/quotes/${id}`, { method: "PUT", body: JSON.stringify(data) });
+}
+
+export async function duplicateQuote(id) {
+  return apiFetch(`/quotes/${id}/duplicate`, { method: "POST" });
+}
+
+// Called after the order made from a quote is saved: marks it Accepted and links the order to the lead.
+export async function acceptQuote(id, orderId) {
+  return apiFetch(`/quotes/${id}/accept`, { method: "POST", body: JSON.stringify({ orderId }) });
+}
+
+export async function deleteQuote(id) {
+  return apiFetch(`/quotes/${id}`, { method: "DELETE" });
+}
+
 // ── AFTER-SALES ───────────────────────────────────────────
 export async function fetchServiceJobs() {
   return apiFetch("/aftersales/jobs");
