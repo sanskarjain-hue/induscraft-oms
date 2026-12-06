@@ -589,12 +589,131 @@ function MeterStrip({ onOpen }) {
   );
 }
 
+// ── CLOSE STALE DEALS (admin) ─────────────────────────────
+// Lists open deals with no activity in the last 7 days and no follow-up date still ahead
+// (the server decides; see backend utils/staleDeals.js). Everything is ticked by default;
+// untick any to keep open. Confirm marks the ticked ones Lost with reason "No response".
+function StaleDealsModal({ onClose, onDone }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [picked, setPicked] = useState(new Set());
+  const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [result, setResult] = useState(null);
+
+  useEffect(() => {
+    api.fetchStaleDeals()
+      .then(d => { setData(d); setPicked(new Set(d.deals.map(x => x._id))); })
+      .catch(e => setError((e && e.message) || "Couldn't load the list"));
+  }, []);
+
+  function toggle(id) {
+    setConfirming(false);
+    setPicked(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  }
+  function toggleAll() {
+    setConfirming(false);
+    setPicked(prev => prev.size === data.deals.length ? new Set() : new Set(data.deals.map(x => x._id)));
+  }
+
+  async function confirm() {
+    setSaving(true); setError(null);
+    try {
+      const r = await api.closeStaleDeals([...picked]);
+      setResult(r);
+      onDone();
+    } catch (e) {
+      setError((e && e.message) || "Couldn't close the deals");
+    } finally { setSaving(false); setConfirming(false); }
+  }
+
+  const deals = data ? data.deals : [];
+  const nameOf = id => (deals.find(d => d._id === id) || {}).customerName || id;
+  const td = { padding: "8px 10px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontSize: 12 };
+  const th = { ...td, textAlign: "left", fontSize: 11, color: "var(--color-text-secondary)", fontWeight: 500, background: "var(--color-background-secondary)", position: "sticky", top: 0 };
+  const btn = { fontSize: 12, padding: "7px 14px", borderRadius: 8, cursor: "pointer", fontFamily: "inherit" };
+
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <div style={{ background: "var(--color-background-primary)", borderRadius: 16, width: "100%", maxWidth: 760, maxHeight: "90vh", display: "flex", flexDirection: "column", boxShadow: "0 20px 60px rgba(0,0,0,0.3)" }}>
+        <div style={{ padding: "18px 24px", borderBottom: "0.5px solid var(--color-border-tertiary)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div style={{ fontSize: 15, fontWeight: 600 }}>Close stale deals</div>
+          <button onClick={onClose} aria-label="Close" style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-text-secondary)", fontSize: 20 }}><i className="ti ti-x" /></button>
+        </div>
+        <div style={{ flex: 1, overflowY: "auto", padding: "16px 24px" }}>
+          {error && <div style={{ background: "#FCEBEB", border: "0.5px solid #F09595", borderRadius: 8, padding: "8px 12px", fontSize: 12, color: "#791F1F", marginBottom: 12 }}>{error}</div>}
+          {result ? (
+            <div style={{ fontSize: 13, lineHeight: 1.6 }}>
+              <div style={{ fontWeight: 600, marginBottom: 6 }}>{result.closed.length} {result.closed.length === 1 ? "deal" : "deals"} marked Lost (No response).</div>
+              {result.skipped.length > 0 && (
+                <div style={{ color: "var(--color-text-secondary)" }}>
+                  Left open because they had activity, got a follow-up date or were closed since the list loaded: {result.skipped.map(nameOf).join(", ")}.
+                </div>
+              )}
+            </div>
+          ) : !data ? (
+            !error && <div style={{ padding: 30, textAlign: "center", color: "var(--color-text-secondary)", fontSize: 13 }}>Loading...</div>
+          ) : deals.length === 0 ? (
+            <div style={{ padding: 30, textAlign: "center", color: "var(--color-text-secondary)", fontSize: 13 }}>No open deals have been quiet for {data.days} days or more.</div>
+          ) : (
+            <>
+              <div style={{ fontSize: 12, color: "var(--color-text-secondary)", marginBottom: 12, lineHeight: 1.5 }}>
+                Open deals with no call, note, edit or quote in the last {data.days} days, and no follow-up date still ahead.
+                Ticked deals will be marked <b>Lost</b> with reason <b>{data.reason}</b>. Untick any you want to keep open.
+              </div>
+              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead>
+                  <tr>
+                    <th style={{ ...th, width: 28 }}><input type="checkbox" aria-label="Select all" checked={picked.size === deals.length} onChange={toggleAll} /></th>
+                    <th style={th}>Customer</th>
+                    <th style={th}>Salesperson</th>
+                    <th style={th}>Stage</th>
+                    <th style={th}>Value</th>
+                    <th style={th}>Last activity</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {deals.map(d => (
+                    <tr key={d._id} onClick={() => toggle(d._id)} style={{ cursor: "pointer", opacity: picked.has(d._id) ? 1 : 0.5 }}>
+                      <td style={td}><input type="checkbox" checked={picked.has(d._id)} onChange={() => toggle(d._id)} onClick={e => e.stopPropagation()} aria-label={`Select ${d.customerName}`} /></td>
+                      <td style={{ ...td, fontWeight: 500 }}>{d.customerName}{d.customerPhone && <div style={{ fontSize: 11, color: "var(--color-text-secondary)", fontWeight: 400 }}>{d.customerPhone}</div>}</td>
+                      <td style={td}>{d.salesperson}</td>
+                      <td style={td}><StagePill stage={d.stage} /></td>
+                      <td style={td}>{d.estimatedValue ? formatCurrency(d.estimatedValue) : "—"}</td>
+                      <td style={td}>{d.lastActivity}<div style={{ fontSize: 11, color: "#791F1F", fontWeight: 500 }}>{d.daysQuiet}d ago</div></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </div>
+        <div style={{ padding: "14px 24px", borderTop: "0.5px solid var(--color-border-tertiary)", display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10 }}>
+          {result || !data || deals.length === 0 ? (
+            <button onClick={onClose} style={{ ...btn, border: "0.5px solid var(--color-border-secondary)", background: "transparent", color: "var(--color-text-primary)" }}>Done</button>
+          ) : (
+            <>
+              {confirming && <span style={{ fontSize: 12, color: "#791F1F", marginRight: "auto" }}>Mark {picked.size} {picked.size === 1 ? "deal" : "deals"} as Lost? This can't be undone in one step.</span>}
+              <button onClick={confirming ? () => setConfirming(false) : onClose} disabled={saving} style={{ ...btn, border: "0.5px solid var(--color-border-secondary)", background: "transparent", color: "var(--color-text-primary)" }}>{confirming ? "Back" : "Cancel"}</button>
+              <button onClick={confirming ? confirm : () => setConfirming(true)} disabled={saving || picked.size === 0}
+                style={{ ...btn, border: "none", background: "#C0392B", color: "white", opacity: saving || picked.size === 0 ? 0.5 : 1 }}>
+                {saving ? "Closing..." : confirming ? "Yes, mark Lost" : `Mark ${picked.size} as Lost`}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── MAIN PIPELINE ─────────────────────────────────────────
 export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales }) {
   const [deals, setDeals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState(role === "sales" ? "today" : "table"); // today | table | kanban | closed
   const [showNewDeal, setShowNewDeal] = useState(false);
+  const [showStale, setShowStale] = useState(false);
   const [openDeal, setOpenDeal] = useState(null);
   const [sortCol, setSortCol] = useState("lastContacted");
   const [sortDir, setSortDir] = useState("desc");
@@ -713,6 +832,11 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
               }}>{l}</button>
             ))}
           </div>
+          {role === "admin" && (
+            <button onClick={() => setShowStale(true)} title="Mark open deals with no activity in 7 days as Lost" style={{ fontSize: 12, padding: "7px 14px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "transparent", color: "var(--color-text-primary)", cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 5 }}>
+              <i className="ti ti-clock-x" style={{ fontSize: 14 }} /> Close stale deals
+            </button>
+          )}
           <button onClick={() => setShowNewDeal(true)} style={{ fontSize: 12, padding: "7px 14px", borderRadius: 8, border: "none", background: "#C0392B", color: "white", cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 5 }}>
             <i className="ti ti-plus" style={{ fontSize: 14 }} /> New deal
           </button>
@@ -824,6 +948,7 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
       )}
 
       {showNewDeal && <NewDealModal currentUser={currentUser} salespeople={salespeople} onSave={() => { setShowNewDeal(false); loadDeals(); }} onClose={() => setShowNewDeal(false)} />}
+      {showStale && <StaleDealsModal onClose={() => setShowStale(false)} onDone={loadDeals} />}
       {openDeal && <DealDetailModal deal={openDeal} onUpdate={handleUpdate} onDelete={handleDelete} onClose={() => setOpenDeal(null)} onCreateOrder={onCreateOrder} onRefreshDeal={() => refreshDeal(openDeal._id)} role={role} salespeople={salespeople} />}
     </div>
   );

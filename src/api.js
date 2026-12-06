@@ -423,6 +423,17 @@ export async function markDealCalled(id, payload) {
   return apiFetch(`/deals/${id}/called`, { method: "POST", body: JSON.stringify(payload) });
 }
 
+// Admin: open deals with no activity in the last 7 days (preview, changes nothing).
+export async function fetchStaleDeals() {
+  return apiFetch("/deals/stale");
+}
+
+// Admin: mark the given deals Lost ("No response"). The server re-checks each one and skips any
+// that got activity since the preview. Returns { closed: [ids], skipped: [ids] }.
+export async function closeStaleDeals(ids) {
+  return apiFetch("/deals/close-stale", { method: "POST", body: JSON.stringify({ ids }) });
+}
+
 export async function deleteDeal(id) {
   return apiFetch(`/deals/${id}`, { method: "DELETE" });
 }
