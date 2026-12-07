@@ -5,6 +5,15 @@
 
 const SALES = [
   {
+    id: "2026-12-06-clickable",
+    date: "6 Dec 2026",
+    title: "Tap a number to see what's behind it",
+    items: [
+      { icon: "ti-hand-finger", title: "Numbers you can tap", text: "On Targets, tap your commission, sold, delivered or in-progress amount to see those orders listed below. Tap In negotiation or Going cold to open Leads showing just those deals. On Walk-ins, tap Hot, Left contact or In pipeline to narrow the list." },
+      { icon: "ti-filter", title: "Filters stay put", text: "Open an order or a deal from a filtered list, press Back, and the same filters are still on." },
+    ],
+  },
+  {
     id: "2026-12-06-local-expenses",
     date: "6 Dec 2026",
     title: "Local expenses and delivery",
@@ -45,6 +54,17 @@ const SALES = [
 ];
 
 const ADMIN = [
+  {
+    id: "2026-12-06-clickable",
+    date: "6 Dec 2026",
+    title: "Click any number to see what's behind it",
+    items: [
+      { icon: "ti-hand-finger", title: "Business and Payouts", text: "Click a tile, a channel bar, a funnel step, a source, a salesperson, a lost reason or a payout amount. A panel lists the orders, deals or visits behind it, and its total matches the number you clicked. Click a row to open it." },
+      { icon: "ti-arrow-right", title: "Straight to the filtered list", text: "Where a list already exists, a number takes you there with the filter on: Going cold and Open pipeline open Leads, and the Leads summary cards filter the table below." },
+      { icon: "ti-building-store", title: "Real vendor figures", text: "A vendor's orders, on-time rate, problem flags and total billed are now worked out from the orders. Click them to filter the vendor's order history." },
+      { icon: "ti-filter", title: "Filters stay put", text: "Open an order from Home, Orders, Leads or a panel, press Back, and you land on the same page with the same filters." },
+    ],
+  },
   {
     id: "2026-12-06-local-expenses",
     date: "6 Dec 2026",

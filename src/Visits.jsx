@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import { useSticky } from "./sticky";
 import * as api from "./api";
 import { formatCurrency } from "./ui";
 
@@ -232,7 +233,9 @@ function WalkIns({ role, onOpenPipeline, setNotice }) {
   const [form, setForm] = useState(() => blankVisit(readStore()));
   const [saving, setSaving] = useState(false);
   const [formErr, setFormErr] = useState("");
-  const [range, setRange] = useState("today");
+  const [range, setRange] = useSticky("walkins", "range", "today");
+  // Clicking a counter narrows the list below to the visits it counts. null = all in range.
+  const [statFilter, setStatFilter] = useSticky("walkins", "stat", null);
 
   useEffect(() => {
     let live = true;
@@ -279,17 +282,25 @@ function WalkIns({ role, onOpenPipeline, setNotice }) {
     return visits.filter(v => new Date(v.visitedAt).getTime() >= cutoff);
   }, [visits, range]);
 
+  const STAT_MATCH = {
+    all: () => true,
+    hot: v => v.level === "Hot",
+    contact: v => !!(v.customerName || v.customerPhone),
+    pipeline: v => !!v.dealId,
+  };
+  const listed = useMemo(() => shown.filter(STAT_MATCH[statFilter] || STAT_MATCH.all), [shown, statFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const groups = useMemo(() => {
     const m = new Map();
-    shown.forEach(v => { const k = dayKey(v.visitedAt); if (!m.has(k)) m.set(k, { label: dayLabel(v.visitedAt), items: [] }); m.get(k).items.push(v); });
+    listed.forEach(v => { const k = dayKey(v.visitedAt); if (!m.has(k)) m.set(k, { label: dayLabel(v.visitedAt), items: [] }); m.get(k).items.push(v); });
     return [...m.values()];
-  }, [shown]);
+  }, [listed]);
 
   const stats = [
-    { label: "Visitors", value: shown.length },
-    { label: "Hot", value: shown.filter(v => v.level === "Hot").length, color: "#791F1F" },
-    { label: "Left contact", value: shown.filter(v => v.customerName || v.customerPhone).length },
-    { label: "In pipeline", value: shown.filter(v => v.dealId).length, color: "#27500A" },
+    { id: "all", label: "Visitors", value: shown.length },
+    { id: "hot", label: "Hot", value: shown.filter(STAT_MATCH.hot).length, color: "#791F1F" },
+    { id: "contact", label: "Left contact", value: shown.filter(STAT_MATCH.contact).length },
+    { id: "pipeline", label: "In pipeline", value: shown.filter(STAT_MATCH.pipeline).length, color: "#27500A" },
   ];
 
   return (
@@ -312,16 +323,28 @@ function WalkIns({ role, onOpenPipeline, setNotice }) {
           </div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, marginBottom: 6 }}>
-          {stats.map(s => (
-            <div key={s.label} style={{ background: "var(--color-background-secondary)", borderRadius: 8, padding: "8px 6px", textAlign: "center" }}>
-              <div style={{ fontSize: 20, fontWeight: 700, color: s.color || "var(--color-text-primary)" }}>{s.value}</div>
-              <div style={{ fontSize: 10, color: "var(--color-text-secondary)" }}>{s.label}</div>
-            </div>
-          ))}
+          {stats.map(s => {
+            const on = (statFilter || "all") === s.id;
+            const pick = () => setStatFilter(s.id === "all" || on ? null : s.id);
+            return (
+              <div key={s.label} role="button" tabIndex={0} aria-pressed={on} aria-label={`Show ${s.label.toLowerCase()} in the list`} onClick={pick}
+                onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } }}
+                style={{ background: on && statFilter ? "var(--color-background-info)" : "var(--color-background-secondary)", border: `0.5px solid ${on && statFilter ? "#A8CBE8" : "transparent"}`, borderRadius: 8, padding: "8px 6px", textAlign: "center", cursor: "pointer" }}>
+                <div style={{ fontSize: 20, fontWeight: 700, color: s.color || "var(--color-text-primary)" }}>{s.value}</div>
+                <div style={{ fontSize: 10, color: "var(--color-text-secondary)" }}>{s.label}</div>
+              </div>
+            );
+          })}
         </div>
 
         {loading && <div style={{ fontSize: 13, color: "var(--color-text-secondary)", padding: "16px 0" }}>Loading visits…</div>}
         {loadErr && <div style={{ marginTop: 10 }}><Banner tone="error">{loadErr}</Banner></div>}
+        {statFilter && shown.length > 0 && (
+          <div style={{ fontSize: 12, color: "var(--color-text-secondary)", display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
+            <span data-testid="walkins-count">Showing {listed.length} of {shown.length}: {stats.find(x => x.id === statFilter).label.toLowerCase()}</span>
+            <button onClick={() => setStatFilter(null)} style={{ background: "none", border: "none", color: "var(--color-text-info)", cursor: "pointer", fontSize: 12, fontFamily: "inherit", padding: 0 }}>Show all</button>
+          </div>
+        )}
         {!loading && !loadErr && shown.length === 0 && (
           <div style={{ fontSize: 13, color: "var(--color-text-secondary)", padding: "18px 0", textAlign: "center" }}>
             {range === "today" ? "No visitors logged today yet." : "No visitors in this period."}

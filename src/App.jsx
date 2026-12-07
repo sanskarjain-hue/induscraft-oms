@@ -16,6 +16,7 @@ import Overview from "./Overview";
 import WhatsNew from "./WhatsNew";
 import NavMenu from "./NavMenu";
 import { ConfirmHost, confirmAsync, PageSkeleton } from "./ui";
+import { clearSticky, openWith, putOnce } from "./sticky";
 
 
 // Reports and After-sales are not finished, so they have no tab (see NAV_GROUPS in NavMenu.jsx).
@@ -301,13 +302,33 @@ export default function App() {
 
   const role = currentUser?.role || "admin";
 
+  // Where Back on an order goes: the page the order was opened from (Home, Business, a vendor…),
+  // which still has its filters (see sticky.js). Opened from the Orders list itself -> the list.
+  const [returnTo, setReturnTo] = useState(null);
+
   function navigate(p, orderId = null, vendorId = null) {
+    setReturnTo(orderId && page !== "orders" ? page : null);
     setPage(p);
     if (orderId) {
       const match = allOrders.find(o => o.id === orderId || o._id === orderId);
       setSelectedOrderId(match ? match._id : orderId);
     }
     if (vendorId) setSelectedVendorId(vendorId);
+  }
+
+  // Open Leads with filters already applied, e.g. { view: "table", stage: "Negotiation" }.
+  function openLeads(filters) {
+    openWith("leads", filters);
+    navigate("pipeline");
+  }
+  // Open one deal in Leads (from a list of deals behind a figure).
+  function openDeal(dealId) {
+    putOnce("leads", "openDealId", dealId);
+    navigate("pipeline");
+  }
+  function backFromOrder() {
+    setSelectedOrderId(null);
+    if (returnTo) { setPage(returnTo); setReturnTo(null); }
   }
 
   const selectedOrder = allOrders.find(o => o._id === selectedOrderId || o.id === selectedOrderId);
@@ -428,6 +449,7 @@ export default function App() {
       return;
     }
     api.logout();
+    clearSticky();
     setCurrentUser(null);
     setSessionExpired(false);
     queue.reset();
@@ -562,9 +584,15 @@ export default function App() {
                 onOrderClick={(id) => navigate("orders", id)}
                 onNewOrder={handleNewOrder} prefill={prefillOrder} onPrefillUsed={() => setPrefillOrder(null)} currentUser={currentUser} />
             )}
+            {page === "orders" && selectedOrderId && !selectedOrder && !loading && (
+              <div style={{ padding: "40px 0", textAlign: "center", fontSize: 13, color: "var(--color-text-secondary)" }}>
+                This order isn't in your list. It may have been deleted, or it belongs to a store you don't have access to.
+                <div style={{ marginTop: 12 }}><button onClick={backFromOrder} style={{ fontSize: 13, padding: "6px 14px", borderRadius: 8, border: "0.5px solid var(--color-border-tertiary)", background: "var(--color-background-primary)", color: "var(--color-text-primary)", cursor: "pointer", fontFamily: "inherit" }}>Back</button></div>
+              </div>
+            )}
             {page === "orders" && selectedOrderId && selectedOrder && (
               <OrderDetail order={selectedOrder} role={role} vendors={allVendors} orders={allOrders}
-                onBack={() => setSelectedOrderId(null)}
+                onBack={backFromOrder}
                 onUpdate={arg => handleUpdateOrder(arg, selectedOrder._id)}
                 onDelete={handleDeleteOrder}
                 onVendorClick={(vid) => navigate("vendors", null, vid)}
@@ -597,9 +625,9 @@ export default function App() {
               ))}
             {page === "pastorders" && <PastOrders orders={allOrders} role={role} onOrderClick={(id) => navigate("orders", id)} onUpdate={arg => handleUpdateOrder(arg)} />}
             {page === "settings" && role === "admin" && <Settings currentUser={currentUser} />}
-            {page === "sales" && (role === "admin" || role === "sales") && <MySales role={role} onOpenPipeline={() => navigate("pipeline")} />}
-            {page === "overview" && role === "admin" && <Overview onOpenPayouts={() => navigate("payouts")} onOpenPipeline={() => navigate("pipeline")} />}
-            {page === "payouts" && role === "admin" && <Payouts />}
+            {page === "sales" && (role === "admin" || role === "sales") && <MySales role={role} onOpenPipeline={() => navigate("pipeline")} onOpenLeads={openLeads} onOrderClick={id => navigate("orders", id)} />}
+            {page === "overview" && role === "admin" && <Overview onOpenPayouts={() => navigate("payouts")} onOpenPipeline={() => navigate("pipeline")} onOpenLeads={openLeads} onOpenDeal={openDeal} onOrderClick={id => navigate("orders", id)} />}
+            {page === "payouts" && role === "admin" && <Payouts onOrderClick={id => navigate("orders", id)} />}
             {page === "visits" && (role === "admin" || role === "sales") && <Visits role={role} onOpenPipeline={() => navigate("pipeline")} />}
             {page === "pipeline" && (role === "admin" || role === "sales") && <Pipeline currentUser={currentUser} role={role} onOpenSales={() => navigate("sales")} onCreateOrder={(prefill) => { setPrefillOrder(prefill); navigate("orders", null); }} />}
             </div>

@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import * as api from "./api";
 import PersonOrders from "./PersonOrders";
+import { Drill, DetailPanel } from "./DetailPanel";
+import { useSticky } from "./sticky";
 
 const inr = n => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
 const plural = (n, one, many) => (n === 1 ? one : many);
@@ -19,16 +21,39 @@ function monthLabel(month) {
 }
 const shortDate = d => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
-function Tile({ label, value, color }) {
+function Tile({ label, value, color, onClick }) {
   return (
-    <div style={{ ...CARD, padding: "12px 14px", minWidth: 0 }}>
+    <Drill block onClick={onClick} label={`Show the orders behind ${label.toLowerCase()}`} style={{ ...CARD, padding: "12px 14px", minWidth: 0 }}>
       <div style={{ fontSize: 12, ...MUTED }}>{label}</div>
-      <div style={{ fontSize: 20, fontWeight: 500, marginTop: 3, color: color || "var(--color-text-primary)" }}>{value}</div>
-    </div>
+      <div style={{ fontSize: 20, fontWeight: 500, marginTop: 3, color: color || "var(--color-text-primary)" }}>{value}<i className="ti ti-chevron-right drill-chev" aria-hidden="true" /></div>
+    </Drill>
   );
 }
 
-function PersonRow({ p: row, month, closed, busy, onPay, onVoid, onReview }) {
+// ── what each figure opens: the orders (or payments) behind it, from the same response ──
+// what: "payable" | "waiting" | "held" | "paid"; personKey limits it to one person.
+const TITLES = { payable: "Ready to pay", waiting: "Waiting on delivery", held: "On hold (flagged)", paid: "Paid" };
+function drillRows(data, what, personKey) {
+  const people = data.people.filter(p => !personKey || p.key === personKey);
+  if (what === "paid") {
+    return people.flatMap(p => p.paid.payouts.map(x => ({
+      key: x.id, name: p.name, batch: x.batch, paidAt: x.paidAt, reference: x.reference || "", orders: x.orderCount, amount: x.amount, noClick: true,
+    })));
+  }
+  return people.flatMap(p => ((p[what] && p[what].orders) || []).map(o => ({
+    key: `${p.key}:${o.id}`, id: o.id, name: p.name, customer: o.customer || "Customer", date: o.date, value: o.value, commission: o.commission, reason: o.reason || "",
+  })));
+}
+const ORDER_COLS = [
+  { key: "id", label: "Order" }, { key: "name", label: "Salesperson", wide: true }, { key: "customer", label: "Customer" },
+  { key: "value", label: "Order value", money: true, wide: true }, { key: "commission", label: "Commission", money: true, sum: true },
+];
+const PAID_COLS = [
+  { key: "name", label: "Salesperson" }, { key: "batch", label: "Payment", render: r => `#${r.batch}` }, { key: "paidAt", label: "Date", render: r => shortDate(r.paidAt) },
+  { key: "reference", label: "Reference", wide: true }, { key: "orders", label: "Orders", align: "right", wide: true }, { key: "amount", label: "Amount", money: true, sum: true },
+];
+
+function PersonRow({ p: row, month, closed, busy, onPay, onVoid, onReview, onDrill }) {
   const p = { ...row, held: row.held || { amount: 0, count: 0 } };
   const [mode, setMode] = useState(null); // null | "pay" | { voidId }
   const [showOrders, setShowOrders] = useState(false);
@@ -47,16 +72,16 @@ function PersonRow({ p: row, month, closed, busy, onPay, onVoid, onReview }) {
           <div style={{ fontSize: 12, ...MUTED, marginTop: 2 }}>{inr(p.sales)} sold · {p.rate}% slab · {p.orderCount} {plural(p.orderCount, "order", "orders")}</div>
         </div>
         <div style={{ textAlign: "right", flexShrink: 0 }}>
-          <div style={{ fontSize: 16, fontWeight: 500 }}>{inr(p.payable.amount)}</div>
+          <div style={{ fontSize: 16, fontWeight: 500 }}><Drill onClick={p.payable.amount > 0 ? () => onDrill("payable", p.key) : null} label={`Show ${p.name}'s orders ready to pay`}>{inr(p.payable.amount)}</Drill></div>
           <div style={{ fontSize: 11, ...MUTED }}>to pay now</div>
         </div>
       </div>
 
       {(p.waiting.amount > 0 || p.paid.amount > 0 || p.held.count > 0) && (
         <div style={{ fontSize: 12, marginTop: 6, display: "flex", gap: 14, flexWrap: "wrap" }}>
-          {p.held.count > 0 && <span style={{ color: "#791F1F" }}>{inr(p.held.amount)} on hold ({p.held.count} flagged {plural(p.held.count, "order", "orders")})</span>}
-          {p.waiting.amount > 0 && <span style={{ color: "#633806" }}>{inr(p.waiting.amount)} waiting on {p.waiting.count} {plural(p.waiting.count, "delivery", "deliveries")}</span>}
-          {p.paid.amount > 0 && <span style={{ color: "#27500A" }}>{inr(p.paid.amount)} paid</span>}
+          {p.held.count > 0 && <Drill onClick={() => onDrill("held", p.key)} label={`Show ${p.name}'s orders on hold`} style={{ color: "#791F1F" }}>{inr(p.held.amount)} on hold ({p.held.count} flagged {plural(p.held.count, "order", "orders")})</Drill>}
+          {p.waiting.amount > 0 && <Drill onClick={() => onDrill("waiting", p.key)} label={`Show ${p.name}'s orders waiting on delivery`} style={{ color: "#633806" }}>{inr(p.waiting.amount)} waiting on {p.waiting.count} {plural(p.waiting.count, "delivery", "deliveries")}</Drill>}
+          {p.paid.amount > 0 && <Drill onClick={() => onDrill("paid", p.key)} label={`Show payments to ${p.name}`} style={{ color: "#27500A" }}>{inr(p.paid.amount)} paid</Drill>}
         </div>
       )}
 
@@ -115,8 +140,11 @@ function PersonRow({ p: row, month, closed, busy, onPay, onVoid, onReview }) {
   );
 }
 
-export default function Payouts() {
-  const [month, setMonth] = useState(null); // null = let the server pick last month
+export default function Payouts({ onOrderClick }) {
+  // Kept across leaving the page, so Back from an order lands on the same month and panel.
+  const [month, setMonth] = useSticky("payouts", "month", null); // null = let the server pick last month
+  const [drill, setDrill] = useSticky("payouts", "drill", null); // { what, personKey }
+  const closeDrill = useCallback(() => setDrill(null), [setDrill]);
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const [notice, setNotice] = useState("");
@@ -187,10 +215,10 @@ export default function Payouts() {
             </div>
           )}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
-            <Tile label={data.closed ? "To pay now" : "Payable so far"} value={inr(data.totals.payable)} />
-            <Tile label="Waiting on delivery" value={inr(data.totals.waiting)} color="#633806" />
-            <Tile label="Paid" value={inr(data.totals.paid)} color="#27500A" />
-            {data.totals.held > 0 && <Tile label="On hold" value={inr(data.totals.held)} color="#791F1F" />}
+            <Tile label={data.closed ? "To pay now" : "Payable so far"} value={inr(data.totals.payable)} onClick={() => setDrill({ what: "payable" })} />
+            <Tile label="Waiting on delivery" value={inr(data.totals.waiting)} color="#633806" onClick={() => setDrill({ what: "waiting" })} />
+            <Tile label="Paid" value={inr(data.totals.paid)} color="#27500A" onClick={() => setDrill({ what: "paid" })} />
+            {data.totals.held > 0 && <Tile label="On hold" value={inr(data.totals.held)} color="#791F1F" onClick={() => setDrill({ what: "held" })} />}
           </div>
 
           {data.unmatched && data.unmatched.length > 0 && (
@@ -204,7 +232,7 @@ export default function Payouts() {
             <div style={{ padding: "12px 16px", fontSize: 13, fontWeight: 600 }}>Team, {monthLabel(data.month)}</div>
             {data.people.length === 0
               ? <div style={{ padding: "16px", borderTop: "0.5px solid var(--color-border-tertiary)", fontSize: 13, ...MUTED }}>No orders counted toward commission this month.</div>
-              : data.people.map(p => <PersonRow key={p.key} p={p} month={data.month} closed={data.closed} busy={busy} onPay={onPay} onVoid={onVoid} onReview={setReviewing} />)}
+              : data.people.map(p => <PersonRow key={p.key} p={p} month={data.month} closed={data.closed} busy={busy} onPay={onPay} onVoid={onVoid} onReview={setReviewing} onDrill={(what, personKey) => setDrill({ what, personKey })} />)}
           </div>
 
           <div style={{ fontSize: 11, ...MUTED }}>
@@ -212,6 +240,16 @@ export default function Payouts() {
           </div>
         </div>
       )}
+      {drill && data && (() => {
+        const person = drill.personKey && data.people.find(p => p.key === drill.personKey);
+        return (
+          <DetailPanel title={`${TITLES[drill.what]}${person ? `: ${person.name}` : ""}`} subtitle={monthLabel(data.month)}
+            columns={drill.what === "paid" ? PAID_COLS : ORDER_COLS} unit={drill.what === "paid" ? ["payment", "payments"] : ["order", "orders"]}
+            rows={drillRows(data, drill.what, drill.personKey)} onRowClick={r => onOrderClick && r.id && onOrderClick(r.id)} onClose={closeDrill}
+            note={drill.what === "held" ? "Flagged for review. Clear the flag from the person's orders to make it payable." : drill.what === "paid" ? null : "Click an order to open it."}
+            empty="Nothing here this month." />
+        );
+      })()}
       {reviewing && data && <PersonOrders month={data.month} person={reviewing} onClose={() => setReviewing(null)} onChanged={() => load(data.month)} />}
     </div>
   );

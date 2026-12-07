@@ -1,11 +1,44 @@
 import { useState, useRef } from "react";
 import { Badge, Avatar, Btn, Card, SectionTitle, StatCard, formatCurrency } from "./ui";
 import { STAGES } from "./data";
+import { Drill } from "./DetailPanel";
+import { useSticky } from "./sticky";
+
+// A vendor's figures, worked out from the orders (the numbers stored on the vendor record were
+// never updated). Every item assigned to the vendor counts, on any order.
+//   on time = delivered (actual date set) on or before the committed date; rate is over items
+//   that have both dates, null when there are none yet.
+const itemLate = i => !!(i.actualDate && i.committedDate && i.actualDate > i.committedDate);
+const itemOnTime = i => !!(i.actualDate && i.committedDate && i.actualDate <= i.committedDate);
+export function vendorItems(orders, vendorId) {
+  return orders.flatMap(o => (o.items || []).filter(i => i.vendorId === vendorId).map(i => ({ orderId: o.id, item: i })));
+}
+export function vendorStats(orders, vendorId) {
+  const rows = vendorItems(orders, vendorId);
+  const onTime = rows.filter(r => itemOnTime(r.item)).length, late = rows.filter(r => itemLate(r.item)).length;
+  return {
+    orders: new Set(rows.map(r => r.orderId)).size,
+    items: rows.length,
+    onTime, late,
+    onTimeRate: onTime + late > 0 ? Math.round((onTime / (onTime + late)) * 100) : null,
+    flags: rows.reduce((s, r) => s + ((r.item.flags || []).length), 0),
+    totalBilled: rows.reduce((s, r) => s + (Number(r.item.vendorCost) || 0), 0),
+  };
+}
+const rateText = r => (r === null ? "—" : `${r}%`);
+const rateColor = r => (r === null ? "var(--color-text-secondary)" : r >= 85 ? "#27500A" : r < 70 ? "#791F1F" : "#633806");
+const HISTORY_FILTERS = { all: { label: "All items", match: () => true }, delivered: { label: "Delivered", match: i => itemOnTime(i) || itemLate(i) }, late: { label: "Late", match: itemLate }, pending: { label: "Not delivered", match: i => !i.actualDate } };
 
 // ─── VENDORS ────────────────────────────────────────────────
-export function VendorsSection({ vendors, orders, selectedVendorId, onVendorSelect, onOrderClick, role, onAddVendor, onAddVendors }) {
-  const [search, setSearch] = useState("");
-  const [perfFilter, setPerfFilter] = useState("All");
+export function VendorsSection({ vendors: storedVendors, orders, selectedVendorId, onVendorSelect, onOrderClick, role, onAddVendor, onAddVendors }) {
+  const [search, setSearch] = useSticky("vendors", "search", "");
+  const [perfFilter, setPerfFilter] = useSticky("vendors", "perfFilter", "All");
+  const [historyFilter, setHistoryFilter] = useSticky("vendors", "historyFilter", "all");
+  const historyRef = useRef(null), flagsRef = useRef(null);
+  const showHistory = f => { setHistoryFilter(f); setTimeout(() => historyRef.current && historyRef.current.scrollIntoView({ behavior: "smooth", block: "start" }), 0); };
+  const showFlags = () => setTimeout(() => flagsRef.current && flagsRef.current.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  // Real figures from the orders replace the stored placeholders.
+  const vendors = storedVendors.map(v => ({ ...v, ...vendorStats(orders, v.id) }));
   const [showNewForm, setShowNewForm] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [newVendor, setNewVendor] = useState({ name: "", phone: "", location: "", email: "" });
@@ -83,9 +116,11 @@ export function VendorsSection({ vendors, orders, selectedVendorId, onVendorSele
     setShowImport(false);
   }
 
+  // No delivery with dates yet counts as on time (the rating starts once there is a track record).
   function perf(v) {
-    if (v.onTimeRate >= 85 && v.flags <= 3) return "Good";
-    if (v.onTimeRate < 70 || v.flags > 8) return "Poor";
+    const rate = v.onTimeRate === null ? 100 : v.onTimeRate;
+    if (rate >= 85 && v.flags <= 3) return "Good";
+    if (rate < 70 || v.flags > 8) return "Poor";
     return "Average";
   }
 
@@ -99,10 +134,8 @@ export function VendorsSection({ vendors, orders, selectedVendorId, onVendorSele
 
   const perfColors = { Good: { bg: "#EAF3DE", fg: "#27500A" }, Average: { bg: "#FAEEDA", fg: "#633806" }, Poor: { bg: "#FCEBEB", fg: "#791F1F" } };
 
-  const vendorOrders = selected
-    ? orders.filter(o => o.items.some(i => i.vendorId === selected.id))
-        .flatMap(o => o.items.filter(i => i.vendorId === selected.id).map(i => ({ orderId: o.id, item: i })))
-    : [];
+  const allVendorItems = selected ? vendorItems(orders, selected.id) : [];
+  const vendorOrders = allVendorItems.filter(r => (HISTORY_FILTERS[historyFilter] || HISTORY_FILTERS.all).match(r.item));
 
   const vendorFlags = selected
     ? orders.flatMap(o => o.items.filter(i => i.vendorId === selected.id).flatMap(i => i.flags.map(f => ({ ...f, orderId: o.id, itemName: i.name }))))
@@ -218,7 +251,7 @@ export function VendorsSection({ vendors, orders, selectedVendorId, onVendorSele
                 <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginTop: 2 }}>{v.phone} &middot; {v.location} &middot; {v.orders} orders</div>
               </div>
               <div style={{ display: "flex", gap: 20, alignItems: "center" }}>
-                {[["On-time rate", `${v.onTimeRate}%`, v.onTimeRate >= 85 ? "#27500A" : v.onTimeRate < 70 ? "#791F1F" : "#633806"],
+                {[["On-time rate", rateText(v.onTimeRate), rateColor(v.onTimeRate)],
                   ["Problem flags", v.flags, v.flags > 8 ? "#791F1F" : v.flags > 3 ? "#633806" : "#27500A"],
                   ["Total billed", formatCurrency(v.totalBilled), "var(--color-text-primary)"]].map(([l, val, color]) => (
                   <div key={l} style={{ textAlign: "right" }}>
@@ -253,13 +286,21 @@ export function VendorsSection({ vendors, orders, selectedVendorId, onVendorSele
             </div>
             <div style={{ padding: 16 }}>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10, marginBottom: 16 }}>
-                <StatCard label="Total orders" value={selected.orders} />
-                <StatCard label="On-time rate" value={`${selected.onTimeRate}%`} valueColor={selected.onTimeRate >= 85 ? "#27500A" : selected.onTimeRate < 70 ? "#791F1F" : "#633806"} />
-                <StatCard label="Problem flags" value={selected.flags} valueColor={selected.flags > 8 ? "#791F1F" : selected.flags > 3 ? "#633806" : "#27500A"} />
-                <StatCard label="Total billed" value={formatCurrency(selected.totalBilled)} />
+                <Drill block onClick={() => showHistory("all")} label="Show this vendor's order history"><StatCard label="Total orders" value={selected.orders} sub={`${selected.items} ${selected.items === 1 ? "item" : "items"}`} /></Drill>
+                <Drill block onClick={() => showHistory("delivered")} label="Show delivered items, on time and late"><StatCard label="On-time rate" value={rateText(selected.onTimeRate)} valueColor={rateColor(selected.onTimeRate)} sub={selected.onTimeRate === null ? "No deliveries yet" : `${selected.onTime} of ${selected.onTime + selected.late} on time`} /></Drill>
+                <Drill block onClick={showFlags} label="Show problem flags"><StatCard label="Problem flags" value={selected.flags} valueColor={selected.flags > 8 ? "#791F1F" : selected.flags > 3 ? "#633806" : "#27500A"} /></Drill>
+                <Drill block onClick={() => showHistory("all")} label="Show what was billed, item by item"><StatCard label="Total billed" value={formatCurrency(selected.totalBilled)} /></Drill>
               </div>
 
-              <SectionTitle>Order history</SectionTitle>
+              <div ref={historyRef} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <SectionTitle>Order history</SectionTitle>
+                <div style={{ display: "flex", gap: 4, marginBottom: 10 }}>
+                  {Object.entries(HISTORY_FILTERS).map(([id, f]) => (
+                    <button key={id} onClick={() => setHistoryFilter(id)} aria-pressed={historyFilter === id}
+                      style={{ fontSize: 11, padding: "3px 9px", borderRadius: 7, border: "0.5px solid var(--color-border-secondary)", cursor: "pointer", fontFamily: "inherit", background: historyFilter === id ? "var(--color-text-primary)" : "transparent", color: historyFilter === id ? "var(--color-background-primary)" : "var(--color-text-secondary)" }}>{f.label}</button>
+                  ))}
+                </div>
+              </div>
               <div style={{ background: "var(--color-background-primary)", border: "0.5px solid var(--color-border-tertiary)", borderRadius: 10, overflow: "hidden", marginBottom: 16 }}>
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
                   <thead>
@@ -271,7 +312,7 @@ export function VendorsSection({ vendors, orders, selectedVendorId, onVendorSele
                   </thead>
                   <tbody>
                     {vendorOrders.map(({ orderId, item }) => {
-                      const isDelayed = item.actualDate && item.actualDate > item.committedDate;
+                      const isDelayed = itemLate(item);
                       return (
                         <tr key={`${orderId}-${item.id}`} onClick={() => onOrderClick(orderId)} style={{ cursor: "pointer" }}
                           onMouseEnter={e => e.currentTarget.style.background = "var(--color-background-secondary)"}
@@ -290,13 +331,19 @@ export function VendorsSection({ vendors, orders, selectedVendorId, onVendorSele
                       );
                     })}
                     {vendorOrders.length === 0 && (
-                      <tr><td colSpan={6} style={{ padding: 20, textAlign: "center", color: "var(--color-text-secondary)", fontSize: 13 }}>No orders in current data</td></tr>
+                      <tr><td colSpan={6} style={{ padding: 20, textAlign: "center", color: "var(--color-text-secondary)", fontSize: 13 }}>{allVendorItems.length === 0 ? "No orders in current data" : "No items match this filter"}</td></tr>
                     )}
                   </tbody>
                 </table>
+                {vendorOrders.length > 0 && (
+                  <div data-testid="vendor-history-total" style={{ display: "flex", justifyContent: "space-between", padding: "8px 10px", fontSize: 12, color: "var(--color-text-secondary)", background: "var(--color-background-secondary)" }}>
+                    <span>{vendorOrders.length} {vendorOrders.length === 1 ? "item" : "items"} on {new Set(vendorOrders.map(r => r.orderId)).size} {new Set(vendorOrders.map(r => r.orderId)).size === 1 ? "order" : "orders"}</span>
+                    <span>Cost {formatCurrency(vendorOrders.reduce((s, r) => s + (Number(r.item.vendorCost) || 0), 0))}</span>
+                  </div>
+                )}
               </div>
 
-              <SectionTitle>Problem flag history</SectionTitle>
+              <div ref={flagsRef}><SectionTitle>Problem flag history</SectionTitle></div>
               {vendorFlags.length === 0 ? (
                 <div style={{ fontSize: 13, color: "var(--color-text-secondary)", padding: "8px 0" }}>No problem flags recorded.</div>
               ) : vendorFlags.map((f, idx) => (

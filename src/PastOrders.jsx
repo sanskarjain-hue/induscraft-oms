@@ -1,10 +1,11 @@
 import { useState } from "react";
+import { useSticky } from "./sticky";
 import { Badge, channelVariant, stageVariant, formatCurrency, isPastOrder, channelLabel } from "./ui";
 import { STAGES, CHANNELS } from "./data";
 
 export default function PastOrders({ orders, role, onOrderClick, onUpdate }) {
-  const [channelFilter, setChannelFilter] = useState("All");
-  const [search, setSearch] = useState("");
+  const [channelFilter, setChannelFilter] = useSticky("archive", "channelFilter", "All");
+  const [search, setSearch] = useSticky("archive", "search", "");
 
   const pastOrders = orders.filter(isPastOrder);
 
