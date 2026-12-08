@@ -227,22 +227,29 @@ function TeamCard({ people, unmatched, monthName, onOpenPerson }) {
         <span>Team, {monthName}</span><span style={{ fontWeight: 400, ...MUTED }}>commission</span>
       </div>
       {people.length === 0 && <div style={{ fontSize: 13, ...MUTED, padding: "10px 0 14px", borderTop: "0.5px solid var(--color-border-tertiary)" }}>No orders that count toward commission this month.</div>}
-      {people.map(p => (
-        <div key={p.key} role="button" tabIndex={0} aria-label={`Review ${p.name}'s orders`} onClick={() => onOpenPerson(p)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenPerson(p); } }}
-          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "0.5px solid var(--color-border-tertiary)", cursor: "pointer" }}>
-          <div style={{ minWidth: 0 }}>
+      {people.map(p => {
+        // A salesperson with no orders this month still gets a row, but there is nothing to open.
+        const open = p.orderCount > 0;
+        return (
+        <div key={p.key} role={open ? "button" : undefined} tabIndex={open ? 0 : undefined} aria-label={open ? `Review ${p.name}'s orders` : undefined}
+          onClick={open ? () => onOpenPerson(p) : undefined} onKeyDown={open ? e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenPerson(p); } } : undefined}
+          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "0.5px solid var(--color-border-tertiary)", cursor: open ? "pointer" : "default" }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ fontSize: 14 }}>{p.name}{p.flagged > 0 && <span style={{ marginLeft: 8, fontSize: 11, padding: "1px 7px", borderRadius: 6, background: "#FCEBEB", color: "#791F1F" }}>{p.flagged} flagged</span>}</div>
             <div style={{ fontSize: 12, ...MUTED }}>
-              {money(p.sales)} sold · {p.rate}%{p.next ? ` · ${money(p.next.remaining)} to next slab` : " · top slab"}
+              {open
+                ? <>{money(p.sales)} sold · {p.rate}%{p.next ? ` · ${money(p.next.remaining)} to next slab` : " · top slab"}</>
+                : `No orders in ${monthName.split(" ")[0]}`}
             </div>
           </div>
           <div style={{ textAlign: "right", flexShrink: 0 }}>
             <div style={{ fontSize: 14, fontWeight: 500 }}>{inr(p.commission)}</div>
-            <div style={{ fontSize: 11, ...MUTED }}>{p.prev && p.prev.sales > 0 ? `last month ${money(p.prev.sales)}` : "no sales last month"}</div>
+            <div style={{ fontSize: 11, ...MUTED }}>{p.prev && p.prev.sales > 0 ? `last month ${money(p.prev.sales)} sold` : "no sales last month"}</div>
           </div>
-          <i className="ti ti-chevron-right" style={{ fontSize: 14, color: "var(--color-text-secondary)" }} aria-hidden="true" />
+          <i className="ti ti-chevron-right" style={{ fontSize: 14, color: "var(--color-text-secondary)", visibility: open ? "visible" : "hidden" }} aria-hidden="true" />
         </div>
-      ))}
+        );
+      })}
       {unmatched && unmatched.length > 0 && (
         <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "10px 0 12px", borderTop: "0.5px solid var(--color-border-tertiary)", fontSize: 12, color: "#633806" }}>
           <i className="ti ti-alert-triangle" style={{ fontSize: 16, flexShrink: 0 }} aria-hidden="true" />
