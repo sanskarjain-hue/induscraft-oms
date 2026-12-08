@@ -462,6 +462,13 @@ export async function fetchOverviewDetail(month, metric, key = "") {
   return apiFetch(`/overview/detail?month=${encodeURIComponent(month)}&metric=${encodeURIComponent(metric)}&key=${encodeURIComponent(key)}`);
 }
 
+// ── DAILY REPORT ─────────────────────────────────────────
+// Today's (IST) enquiries, payments and booked orders for one store channel, or "all" of this
+// person's stores. A sales user only gets their own stores; the reply lists them as allowedChannels.
+export async function fetchDailyReport(channel = "all") {
+  return apiFetch(`/reports/daily?channel=${encodeURIComponent(channel)}`);
+}
+
 // ── ORDER REVIEW (admin): who earns commission from which orders, and flags ──
 export async function fetchPersonOrders(month, key) {
   return apiFetch(`/payouts/person?month=${encodeURIComponent(month)}&key=${encodeURIComponent(key)}`);

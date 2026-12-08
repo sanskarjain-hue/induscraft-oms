@@ -304,7 +304,7 @@ function DealDetailModal({ deal, onUpdate, onDelete, onClose, onCreateOrder, onR
         {/* Header */}
         <div style={{ padding: "18px 24px", borderBottom: "0.5px solid var(--color-border-tertiary)", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
           <div>
-            <div style={{ fontSize: 16, fontWeight: 600 }}>{deal.customerName}</div>
+            <div style={{ fontSize: 16, fontWeight: 600 }}>{deal.number && <span style={{ fontWeight: 400, color: "var(--color-text-secondary)", fontSize: 13, marginRight: 8 }}>{deal.number}</span>}{deal.customerName}</div>
             <div style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 3 }}>
               {deal.customerPhone && <span>{deal.customerPhone}</span>}
               {deal.customerPhone && deal.customerEmail && <span> &middot; </span>}
@@ -572,7 +572,7 @@ function KanbanView({ deals, onOpen, onMove }) {
                       style={{ background: "var(--color-background-primary)", border: "0.5px solid var(--color-border-tertiary)", borderRadius: 10, padding: "12px 14px", cursor: canDrag ? "grab" : "pointer", marginBottom: 8, opacity: dragId === deal._id ? 0.4 : 1, transition: "opacity 0.15s" }}
                       onMouseEnter={e => e.currentTarget.style.background = "var(--color-background-secondary)"}
                       onMouseLeave={e => e.currentTarget.style.background = "var(--color-background-primary)"}>
-                      <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 3 }}>{deal.customerName}</div>
+                      <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 3 }}>{deal.number && <span style={{ fontWeight: 400, color: "var(--color-text-secondary)", fontSize: 11, marginRight: 6 }}>{deal.number}</span>}{deal.customerName}</div>
                       {deal.enquiry && <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginBottom: 6, lineHeight: 1.4 }}>{deal.enquiry.slice(0, 55)}{deal.enquiry.length > 55 ? "..." : ""}</div>}
                       {(deal.source || deal.channel) && <div style={{ fontSize: 10, color: "var(--color-text-secondary)", marginBottom: 6 }}>{deal.source || deal.channel}{followUpState(deal).bucket === "today" && <span style={{ color: "#633806", fontWeight: 500 }}> · follow-up due</span>}</div>}
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -838,7 +838,7 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
       if (fStage !== "All" && d.stage !== fStage) return false;
       const val = d.estimatedValue || 0;
       if (val < vr.min || val > vr.max) return false;
-      if (fSearch && !d.customerName.toLowerCase().includes(fSearch.toLowerCase()) && !(d.customerPhone || "").includes(fSearch) && !(d.enquiry || "").toLowerCase().includes(fSearch.toLowerCase())) return false;
+      if (fSearch && !d.customerName.toLowerCase().includes(fSearch.toLowerCase()) && !(d.customerPhone || "").includes(fSearch) && !(d.enquiry || "").toLowerCase().includes(fSearch.toLowerCase()) && !(d.number || "").toLowerCase().includes(fSearch.toLowerCase())) return false;
       return true;
     }).sort((a, b) => {
       let av = a[sortCol] || "", bv = b[sortCol] || "";
@@ -970,7 +970,7 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
                   <tr key={deal._id} onClick={() => setOpenDeal(deal)} style={{ cursor: "pointer" }}
                     onMouseEnter={e => e.currentTarget.style.background = "var(--color-background-secondary)"}
                     onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
-                    <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontWeight: 500 }}>{deal.customerName}</td>
+                    <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontWeight: 500 }}>{deal.customerName}{deal.number && <div style={{ fontSize: 11, fontWeight: 400, color: "var(--color-text-secondary)" }}>{deal.number}</div>}</td>
                     <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontSize: 12, color: "var(--color-text-secondary)" }}>{deal.customerPhone || "—"}</td>
                     <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontSize: 12, color: "var(--color-text-secondary)", maxWidth: 220 }}>
                       <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{deal.enquiry || "—"}</div>
