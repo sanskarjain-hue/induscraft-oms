@@ -26,6 +26,15 @@ function storeLabel(r) {
   return r.channels.length === r.allowedChannels.length && r.channels.length > 2 ? "All stores" : r.channels.join(" + ");
 }
 
+// One enquiry as a plain line: "Anita Sharma – 3-seater sofa (Walk-in, Ravi)".
+// What they asked about is cut to 40 characters; the store is added only when the report covers several.
+const clip = (t, n) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
+export function enquiryLine(d, multi) {
+  const what = String(d.enquiry || "").replace(/\s+/g, " ").trim();
+  const extra = [multi ? d.channel : "", d.source, d.salesperson].filter(Boolean).join(", ");
+  return `${d.customerName}${what ? ` – ${clip(what, 40)}` : ""}${extra ? ` (${extra})` : ""}`;
+}
+
 /** The WhatsApp text. *bold* is WhatsApp's own markup. */
 export function buildReportText(r) {
   const multi = r.channels.length > 1;
@@ -35,7 +44,7 @@ export function buildReportText(r) {
 
   lines.push("", `*Enquiries: ${r.enquiries.count}*`);
   if (r.enquiries.count === 0) lines.push("None today");
-  r.enquiries.list.forEach((d, i) => lines.push(`${i + 1}. ${d.customerName}${multi && d.channel ? ` (${d.channel})` : ""}`));
+  r.enquiries.list.forEach((d, i) => lines.push(`${i + 1}. ${enquiryLine(d, multi)}`));
 
   lines.push("", `*Payments received: ${inr(r.payments.total)}*`);
   if (r.payments.count === 0) lines.push("None today");
@@ -135,8 +144,8 @@ export default function DailyReport({ onOrderClick }) {
           <div style={{ display: "grid", gap: 10, marginBottom: 16, opacity: loading ? 0.5 : 1 }}>
             <Section title="Enquiries" figure={report.enquiries.count}>
               {report.enquiries.count === 0 ? <Empty /> : report.enquiries.list.map(d => (
-                <Row key={d._id} left={<>{d.customerName}{multi && d.channel ? <span style={MUTED}> · {d.channel}</span> : null}</>}
-                  right={<span style={{ fontWeight: 400, ...MUTED }}>{d.salesperson}{d.source ? ` · ${d.source}` : ""}</span>} />
+                <Row key={d._id} left={<>{d.customerName}{d.enquiry ? <span style={MUTED}> – {clip(String(d.enquiry).replace(/\s+/g, " ").trim(), 40)}</span> : null}</>}
+                  right={<span style={{ fontWeight: 400, ...MUTED }}>{[multi ? d.channel : "", d.source, d.salesperson].filter(Boolean).join(" · ")}</span>} />
               ))}
             </Section>
             <Section title={`Payments received (${report.payments.count})`} figure={inr(report.payments.total)}>
