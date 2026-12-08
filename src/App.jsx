@@ -13,6 +13,7 @@ import Visits from "./Visits";
 import MySales from "./MySales";
 import Payouts from "./Payouts";
 import Overview from "./Overview";
+import DailyReport from "./DailyReport";
 import WhatsNew from "./WhatsNew";
 import NavMenu from "./NavMenu";
 import { ConfirmHost, confirmAsync, PageSkeleton } from "./ui";
@@ -627,6 +628,7 @@ export default function App() {
             {page === "settings" && role === "admin" && <Settings currentUser={currentUser} />}
             {page === "sales" && (role === "admin" || role === "sales") && <MySales role={role} onOpenPipeline={() => navigate("pipeline")} onOpenLeads={openLeads} onOrderClick={id => navigate("orders", id)} />}
             {page === "overview" && role === "admin" && <Overview onOpenPayouts={() => navigate("payouts")} onOpenPipeline={() => navigate("pipeline")} onOpenLeads={openLeads} onOpenDeal={openDeal} onOrderClick={id => navigate("orders", id)} />}
+            {page === "dailyreport" && (role === "admin" || role === "sales" || role === "accountant") && <DailyReport onOrderClick={id => navigate("orders", id)} />}
             {page === "payouts" && role === "admin" && <Payouts onOrderClick={id => navigate("orders", id)} />}
             {page === "visits" && (role === "admin" || role === "sales") && <Visits role={role} onOpenPipeline={() => navigate("pipeline")} />}
             {page === "pipeline" && (role === "admin" || role === "sales") && <Pipeline currentUser={currentUser} role={role} onOpenSales={() => navigate("sales")} onCreateOrder={(prefill) => { setPrefillOrder(prefill); navigate("orders", null); }} />}
