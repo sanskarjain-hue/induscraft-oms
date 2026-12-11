@@ -201,8 +201,13 @@ export async function fetchAllOrders() {
   return apiFetch("/orders?includeArchived=true");
 }
 
+// Order IDs are typed by people, and an old one may hold a "/" (e.g. "BL-0942/936"). Always
+// encode the ID in the address: unencoded, the server reads the slash as part of the path, the
+// request misses the route (404 "Cannot PUT"), and nothing on that order can be saved.
+const oid = (id) => encodeURIComponent(id);
+
 export async function fetchOrder(id) {
-  return apiFetch(`/orders/${id}`);
+  return apiFetch(`/orders/${oid(id)}`);
 }
 
 export async function createOrder(orderData) {
@@ -213,7 +218,7 @@ export async function createOrder(orderData) {
 }
 
 export async function updateOrder(id, orderData) {
-  return apiFetch(`/orders/${id}`, {
+  return apiFetch(`/orders/${oid(id)}`, {
     method: "PUT",
     body: JSON.stringify(orderData),
   });
@@ -222,46 +227,46 @@ export async function updateOrder(id, orderData) {
 // Permanently deletes an order. Distinct from archiving (updateOrder with status: "archived"),
 // which is reversible. This is not — admin only, confirmed in the UI before calling.
 export async function deleteOrder(id) {
-  return apiFetch(`/orders/${id}`, { method: "DELETE" });
+  return apiFetch(`/orders/${oid(id)}`, { method: "DELETE" });
 }
 
 export async function advanceItemStage(orderId, itemId, data) {
-  return apiFetch(`/orders/${orderId}/item/${itemId}/stage`, {
+  return apiFetch(`/orders/${oid(orderId)}/item/${oid(itemId)}/stage`, {
     method: "PATCH",
     body: JSON.stringify(data),
   });
 }
 
 export async function assignVendor(orderId, itemId, data) {
-  return apiFetch(`/orders/${orderId}/item/${itemId}/vendor`, {
+  return apiFetch(`/orders/${oid(orderId)}/item/${oid(itemId)}/vendor`, {
     method: "PATCH",
     body: JSON.stringify(data),
   });
 }
 
 export async function addFlag(orderId, itemId, flag) {
-  return apiFetch(`/orders/${orderId}/item/${itemId}/flag`, {
+  return apiFetch(`/orders/${oid(orderId)}/item/${oid(itemId)}/flag`, {
     method: "PATCH",
     body: JSON.stringify(flag),
   });
 }
 
 export async function addPayment(orderId, payment) {
-  return apiFetch(`/orders/${orderId}/payment`, {
+  return apiFetch(`/orders/${oid(orderId)}/payment`, {
     method: "PATCH",
     body: JSON.stringify(payment),
   });
 }
 
 export async function updateDispatch(orderId, details) {
-  return apiFetch(`/orders/${orderId}/dispatch`, {
+  return apiFetch(`/orders/${oid(orderId)}/dispatch`, {
     method: "PATCH",
     body: JSON.stringify(details),
   });
 }
 
 export async function logDelay(orderId, itemId, data) {
-  return apiFetch(`/orders/${orderId}/item/${itemId}/delay`, {
+  return apiFetch(`/orders/${oid(orderId)}/item/${oid(itemId)}/delay`, {
     method: "PATCH",
     body: JSON.stringify(data),
   });

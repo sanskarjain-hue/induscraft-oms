@@ -1670,11 +1670,19 @@ function EditOrderModal({ order, orders, onSave, onClose }) {
     custPhone: order.customer?.phone || "",
     custAddress: order.customer?.address || "",
   });
+  const [idError, setIdError] = useState("");
 
   function save() {
+    const newId = form.orderId.trim() || order.id;
+    // "/" breaks the order's web address, so a NEW or changed ID can't contain one. An old ID
+    // that already has a slash can stay as it is (other fields still save).
+    if (newId !== order.id && newId.includes("/")) {
+      setIdError('Order ID can\'t contain "/". Use "-" instead, e.g. BL-0936.');
+      return;
+    }
     onSave({
       ...order,
-      id: form.orderId.trim() || order.id,
+      id: newId,
       channel: form.channel,
       tag: form.channel === "Wholesale" ? canonicalTag(form.tag, orders) : "",
       salesperson: form.salesperson,
@@ -1700,8 +1708,10 @@ function EditOrderModal({ order, orders, onSave, onClose }) {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div>
               <label style={LABEL}>Order ID</label>
-              <input value={form.orderId} onChange={e => setForm(f => ({ ...f, orderId: e.target.value }))} style={INPUT} />
-              <div style={{ fontSize: 10, color: "#BA7517", marginTop: 4 }}>Temporary — for importing old orders only</div>
+              <input value={form.orderId} onChange={e => { setIdError(""); setForm(f => ({ ...f, orderId: e.target.value })); }} style={INPUT} />
+              {idError
+                ? <div style={{ fontSize: 11, color: "#C0392B", marginTop: 4 }}>{idError}</div>
+                : <div style={{ fontSize: 10, color: "#BA7517", marginTop: 4 }}>Temporary — for importing old orders only</div>}
             </div>
             <div>
               <label style={LABEL}>Channel</label>

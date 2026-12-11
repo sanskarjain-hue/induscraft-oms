@@ -455,6 +455,7 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
     if (s === 1) {
       if (!channel) e.channel = "Select a channel";
       if (!salesperson.trim()) e.salesperson = "Enter salesperson name";
+      if (customOrderId.includes("/")) e.orderId = 'Order ID can\'t contain "/". Use "-" instead.';
     }
     if (s === 2) {
       if (!custName.trim()) e.custName = "Customer name required";
@@ -582,6 +583,12 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
       return;
     }
     const orderId = customOrderId;
+    // "/" breaks the order's web address (the order could never be saved again). Step 1 already
+    // blocks it; this catches an ID restored from an older saved draft.
+    if (orderId.includes("/")) {
+      setSubmitError('Order ID can\'t contain "/". Go back to step 1 and use "-" instead.');
+      return;
+    }
     const totalValue = items.reduce((s, i) => s + (parseFloat(i.price) * parseInt(i.qty || 1)), 0);
     const newOrder = {
       id: orderId,
@@ -774,6 +781,7 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
                     />
                     <span style={{ fontSize: 11, color: "#999" }}>Edit if needed — future IDs in this channel will continue from here</span>
                   </div>
+                  {errors.orderId && <div style={{ fontSize: 11, color: "#C0392B", marginTop: 4 }}>{errors.orderId}</div>}
                 </div>
               )}
             </div>
