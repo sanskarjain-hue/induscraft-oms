@@ -324,6 +324,15 @@ export async function saveCompany(companies) {
   return apiFetch("/settings/company", { method: "PUT", body: JSON.stringify({ companies }) });
 }
 
+// Internal costing settings (GST rate used to take GST out of order value for margins). Admin/accountant.
+export async function fetchCostingSettings() {
+  return apiFetch("/settings/costing"); // { costing: { gstRate }, defaults: { gstRate } }
+}
+
+export async function saveCostingSettings(costing) {
+  return apiFetch("/settings/costing", { method: "PUT", body: JSON.stringify({ costing }) });
+}
+
 // ── QUOTATIONS (each belongs to a lead in the pipeline) ───
 export async function fetchQuotes(dealId) {
   return apiFetch(`/quotes?dealId=${encodeURIComponent(dealId)}`);

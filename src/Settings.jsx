@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import * as api from "./api";
+import { setCachedGstRate } from "./costing";
 
 const ROLES = [
   { value: "admin", label: "Admin" },
@@ -537,6 +538,70 @@ function CommissionRules() {
   );
 }
 
+// Internal costing: the GST rate taken out of order value before the margin (Costs tab). Admin only.
+function CostingSettings() {
+  const [rate, setRate] = useState(null);
+  const [defaults, setDefaults] = useState(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState({ ok: "", err: "" });
+
+  useEffect(() => {
+    api.fetchCostingSettings()
+      .then(r => { setRate(String(r.costing.gstRate)); setDefaults(r.defaults); })
+      .catch(e => setLoadErr(e.message || "Could not load costing settings"));
+  }, []);
+
+  async function save() {
+    setSaving(true); setMsg({ ok: "", err: "" });
+    try {
+      const r = await api.saveCostingSettings({ gstRate: rate.trim() === "" ? "" : Number(rate) });
+      setRate(String(r.costing.gstRate));
+      setCachedGstRate(r.costing.gstRate);
+      setMsg({ ok: "Saved. Every order's margin uses it, including past orders.", err: "" });
+      setTimeout(() => setMsg(m => ({ ...m, ok: "" })), 4000);
+    } catch (e) { setMsg({ ok: "", err: e.message || "Could not save" }); }
+    finally { setSaving(false); }
+  }
+
+  const INPUT = { width: "100%", fontSize: 12, padding: "7px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-secondary)", color: "var(--color-text-primary)", fontFamily: "inherit", boxSizing: "border-box" };
+
+  return (
+    <div style={{ marginTop: 28 }}>
+      <div style={{ fontSize: 16, fontWeight: 500, marginBottom: 4 }}>Costing</div>
+      <div style={{ fontSize: 13, color: "var(--color-text-secondary)", marginBottom: 14 }}>
+        Order values include GST. Margins on the Costs tab are worked out after taking this GST out of the order value.
+      </div>
+      {loadErr && <div style={{ fontSize: 12, color: "#C0392B", marginBottom: 8 }}>{loadErr}</div>}
+      {rate === null ? (
+        !loadErr && <div style={{ fontSize: 13, color: "var(--color-text-secondary)" }}>Loading...</div>
+      ) : (
+        <div style={{ border: "0.5px solid var(--color-border-tertiary)", borderRadius: 12, padding: 16, background: "var(--color-background-primary)" }}>
+          <div style={{ maxWidth: 200 }}>
+            <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginBottom: 4 }}>GST rate on sales (%)</div>
+            <input aria-label="GST rate on sales" inputMode="decimal" value={rate} onChange={e => { setRate(e.target.value); setMsg({ ok: "", err: "" }); }} style={INPUT} />
+          </div>
+          <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginTop: 8 }}>
+            Example at 18%: an order of ₹1,18,000 has ₹18,000 GST, so the margin is worked out on ₹1,00,000.
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end", marginTop: 14 }}>
+            {msg.err && <span role="alert" style={{ fontSize: 12, color: "#C0392B" }}>{msg.err}</span>}
+            {msg.ok && <span style={{ fontSize: 12, color: "#27500A" }}>{msg.ok}</span>}
+            {defaults && (
+              <button onClick={() => { setRate(String(defaults.gstRate)); setMsg({ ok: "", err: "" }); }} style={{ fontSize: 12, padding: "7px 14px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "transparent", color: "var(--color-text-secondary)", cursor: "pointer", fontFamily: "inherit" }}>
+                Reset to {defaults.gstRate}%
+              </button>
+            )}
+            <button onClick={save} disabled={saving} style={{ fontSize: 12, padding: "7px 18px", borderRadius: 8, border: "none", background: "#C0392B", color: "white", cursor: "pointer", fontFamily: "inherit", fontWeight: 500, opacity: saving ? 0.7 : 1 }}>
+              {saving ? "Saving..." : "Save"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Settings({ currentUser }) {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -590,6 +655,7 @@ export default function Settings({ currentUser }) {
       {currentUser?.role === "admin" && <CompanyDetails />}
       {currentUser?.role === "admin" && <PaymentAccounts />}
       {currentUser?.role === "admin" && <CommissionRules />}
+      {currentUser?.role === "admin" && <CostingSettings />}
 
       <div style={{ marginTop: 24, padding: "14px 16px", background: "var(--color-background-secondary)", borderRadius: 10, fontSize: 12, color: "var(--color-text-secondary)", border: "0.5px solid var(--color-border-tertiary)" }}>
         <i className="ti ti-info-circle" style={{ marginRight: 6, fontSize: 13 }} />

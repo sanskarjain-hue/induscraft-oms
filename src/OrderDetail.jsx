@@ -1,6 +1,7 @@
 import { useState } from "react";
 import PrintView from "./PrintView";
 import CostApproval from "./CostApproval";
+import { orderCosting, useGstRate } from "./costing";
 import LocalExpensesPanel, { localExpenseTotal } from "./LocalExpenses";
 import { Badge, channelVariant, stageVariant, Btn, Card, SectionTitle, StatCard, formatCurrency, TimerPill, confirmAsync, channelLabel, TagSelect, canonicalTag } from "./ui";
 import { STAGES, IN_STOCK_START_STAGE } from "./data";
@@ -1438,6 +1439,10 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
 
 function VendorsTab({ order, vendors, role, onVendorClick }) {
   const totalVendorCost = order.items.reduce((s, i) => s + (i.vendorCost || 0), 0);
+  // Same margin as the admin Costs tab (costing.js): order value without GST, less vendor and
+  // polishing costs per item, whole-order costs and local expenses.
+  const gstRate = useGstRate(role === "admin" || role === "accountant");
+  const costing = orderCosting(order, gstRate);
   // In-stock items have no vendor, so they are left out of vendor assignments and PO exports.
   const vendorItems = order.items.filter(i => !i.inStock);
   const stockItems = order.items.filter(i => i.inStock);
@@ -1513,7 +1518,7 @@ function VendorsTab({ order, vendors, role, onVendorClick }) {
             <StatCard label="Total vendor cost" value={formatCurrency(totalVendorCost)} />
             <StatCard label="Local expenses" value={formatCurrency(localExpenseTotal(order))} />
             <StatCard label="Order value" value={formatCurrency(order.value)} />
-            <StatCard label="Gross margin" value={formatCurrency(order.value - totalVendorCost - localExpenseTotal(order))} valueColor="#27500A" sub={`${Math.round(((order.value - totalVendorCost - localExpenseTotal(order)) / order.value) * 100) || 0}%`} />
+            <StatCard label="Margin" value={formatCurrency(costing.margin)} valueColor={costing.margin < 0 ? "#791F1F" : "#27500A"} sub={`${costing.marginPct.toFixed(1)}% of value without GST (${costing.gstRate}%), after all costs`} />
           </div>
           {role === "accountant" && (order.localExpenses || []).length > 0 && (
             <div style={{ marginBottom: 16 }}>

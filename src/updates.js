@@ -55,6 +55,15 @@ const SALES = [
 
 const ADMIN = [
   {
+    id: "2026-12-11-costing",
+    date: "11 Dec 2026",
+    title: "One margin, without GST",
+    items: [
+      { icon: "ti-receipt-tax", title: "GST is taken out first", text: "Order values include GST. The Costs tab now takes the GST on the sale out of the order value (18%, change it in Settings → Costing) and works out the margin on what's left. The old GST box is gone." },
+      { icon: "ti-list-details", title: "Costs per line item", text: "Enter the vendor cost and polishing cost against each item and see each item's margin. Packing, shipping and other whole-order costs stay below. The Vendors tab now shows the same margin." },
+    ],
+  },
+  {
     id: "2026-12-06-clickable",
     date: "6 Dec 2026",
     title: "Click any number to see what's behind it",
