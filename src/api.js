@@ -258,6 +258,19 @@ export async function addPayment(orderId, payment) {
   });
 }
 
+// Edit / delete one payment. The server allows these only for Sanskar's login and returns the
+// whole updated order (advance recalculated, edit-history line added).
+export async function editPayment(orderId, paymentId, fields) {
+  return apiFetch(`/orders/${oid(orderId)}/payments/${oid(paymentId)}`, {
+    method: "PUT",
+    body: JSON.stringify(fields),
+  });
+}
+
+export async function deletePayment(orderId, paymentId) {
+  return apiFetch(`/orders/${oid(orderId)}/payments/${oid(paymentId)}`, { method: "DELETE" });
+}
+
 export async function updateDispatch(orderId, details) {
   return apiFetch(`/orders/${oid(orderId)}/dispatch`, {
     method: "PATCH",
