@@ -6,6 +6,18 @@ import { Badge, channelVariant, stageVariant, Btn, Card, SectionTitle, StatCard,
 import { STAGES, IN_STOCK_START_STAGE } from "./data";
 import { useUploads, PendingTiles } from "./useUploads";
 import { suggestVendorForItem } from "./vendorSuggest";
+import { editPayment, deletePayment } from "./api";
+
+// Only this login may edit or delete a logged payment (the server enforces the same rule).
+const PAYMENT_EDITOR_USERNAME = "sanskar";
+
+// Money received on an order = the sum of its logged payments. Orders with no payment rows fall
+// back to the stored advance (older orders), so nothing that was entered before is lost.
+function amountReceived(order) {
+  const list = order.payments || [];
+  if (list.length) return list.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+  return Number(order.advance) || 0;
+}
 
 // FIX: orders saved before the item.id schema fix have items with no `id` field
 // (it was silently stripped by Mongoose strict mode). This helper falls back to
@@ -127,8 +139,8 @@ function OrderInfoTab({ order, role, onUpdate, currentUser }) {
           <SectionTitle>Order summary</SectionTitle>
           {[
             ["Order value", formatCurrency(order.value)],
-            ["Advance paid", formatCurrency(order.advance)],
-            ["Balance due", formatCurrency(order.value - order.advance)],
+            ["Advance paid", formatCurrency(amountReceived(order))],
+            ["Balance due", formatCurrency(order.value - amountReceived(order))],
             ["Salesperson", order.salesperson],
           ].map(([l, v]) => (
             <div key={l} style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
@@ -640,7 +652,7 @@ function ItemPriceEditor({ order, item, canEdit, onUpdate }) {
     const key = itemKey(item);
     const nextItems = order.items.map(i => itemKey(i) === key ? { ...i, price: newLine } : i);
     const newTotal = sumLines(nextItems);
-    const advance = Number(order.advance) || 0;
+    const advance = amountReceived(order);
     if (newTotal < advance) {
       setError(`Order total would be ${inr(newTotal)}, below the ${inr(advance)} already received. Correct the payments first.`);
       return;
@@ -1545,18 +1557,71 @@ function VendorsTab({ order, vendors, role, onVendorClick }) {
   );
 }
 
-function PaymentsTab({ order, role, onUpdate }) {
+const PAYMENT_MODES = ["UPI", "Bank transfer", "Cash", "Cheque", "Card", "Payment link", "QR code"];
+const payKey = p => p._id || p.id;
+
+function PaymentsTab({ order, role, onUpdate, currentUser, onServerOrder }) {
   const [newPayment, setNewPayment] = useState({ amount: "", date: "", mode: "UPI", ref: "", notes: "" });
-  const totalPaid = order.payments.reduce((s, p) => s + p.amount, 0);
+  // Edit / delete (Sanskar only). Only payments the server has saved (they have an _id) can be changed.
+  const canEditPayments = String(currentUser?.username || "").toLowerCase() === PAYMENT_EDITOR_USERNAME && typeof onServerOrder === "function";
+  const [editing, setEditing] = useState(null); // { key, amount, date, mode, ref }
+  const [busyKey, setBusyKey] = useState(null);
+  const [payError, setPayError] = useState("");
+  const totalPaid = order.payments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
   const balance = order.value - totalPaid;
   const pct = Math.round((totalPaid / order.value) * 100) || 0;
 
   function addPayment() {
     if (!newPayment.amount || !newPayment.date) return;
-    const updated = { ...order, payments: [...order.payments, { id: `p${Date.now()}`, date: newPayment.date, amount: parseInt(newPayment.amount), mode: newPayment.mode, ref: newPayment.ref, by: "Current user" }], _editLogField: "Payment logged" };
+    const updated = { ...order, payments: [...order.payments, { id: `p${Date.now()}`, date: newPayment.date, amount: parseInt(newPayment.amount), mode: newPayment.mode, ref: newPayment.ref, by: currentUser?.name || "" }], _editLogField: "Payment logged" };
     onUpdate(updated);
     setNewPayment({ amount: "", date: "", mode: "UPI", ref: "", notes: "" });
   }
+
+  function startEdit(p) {
+    setPayError("");
+    setEditing({ key: payKey(p), amount: String(p.amount ?? ""), date: p.date || "", mode: p.mode || "UPI", ref: p.ref || "" });
+  }
+
+  async function saveEdit(p) {
+    const amount = Number(editing.amount);
+    if (!Number.isFinite(amount) || amount <= 0) { setPayError("Enter an amount more than 0."); return; }
+    if (!editing.date) { setPayError("Enter a date."); return; }
+    setBusyKey(payKey(p)); setPayError("");
+    try {
+      const saved = await editPayment(order.id, p._id, { amount, date: editing.date, mode: editing.mode, ref: editing.ref });
+      onServerOrder(saved);
+      setEditing(null);
+    } catch (err) {
+      setPayError((err && err.message) || "Could not save the payment. Nothing was changed.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function removePayment(p) {
+    const ok = await confirmAsync({
+      title: "Delete this payment?",
+      message: `${inr(p.amount)}${p.mode ? ` · ${p.mode}` : ""}${p.date ? ` · ${p.date}` : ""} will be removed from ${order.id} and the balance recalculated. This is recorded in the order's edit history.`,
+      confirmLabel: "Delete payment",
+      danger: true,
+    });
+    if (!ok) return;
+    setBusyKey(payKey(p)); setPayError("");
+    try {
+      const saved = await deletePayment(order.id, p._id);
+      onServerOrder(saved);
+      if (editing && editing.key === payKey(p)) setEditing(null);
+    } catch (err) {
+      setPayError((err && err.message) || "Could not delete the payment. Nothing was changed.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  const cellInput = { width: "100%", fontSize: 12, padding: "5px 7px", borderRadius: 7, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-primary)", fontFamily: "inherit" };
+  const iconBtn = { fontSize: 13, padding: "3px 6px", borderRadius: 6, border: "0.5px solid var(--color-border-tertiary)", background: "transparent", color: "var(--color-text-secondary)", cursor: "pointer", fontFamily: "inherit" };
+  const td = { padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)" };
 
   const modeColors = {
     UPI: { bg: "#EEEDFE", fg: "#3C3489" },
@@ -1591,31 +1656,66 @@ function PaymentsTab({ order, role, onUpdate }) {
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
           <thead>
             <tr style={{ background: "var(--color-background-secondary)" }}>
-              {["#", "Date", "Amount", "Mode", "Reference", "By"].map(h => (
+              {["#", "Date", "Amount", "Mode", "Reference", "By", ...(canEditPayments ? [""] : [])].map(h => (
                 <th key={h} style={{ textAlign: "left", fontSize: 10, color: "var(--color-text-secondary)", padding: "8px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.4px" }}>{h}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {order.payments.length === 0 && (
-              <tr><td colSpan={6} style={{ padding: 20, textAlign: "center", color: "var(--color-text-secondary)", fontSize: 13 }}>No payments logged yet</td></tr>
+              <tr><td colSpan={canEditPayments ? 7 : 6} style={{ padding: 20, textAlign: "center", color: "var(--color-text-secondary)", fontSize: 13 }}>No payments logged yet</td></tr>
             )}
             {order.payments.map((p, idx) => {
               const mc = modeColors[p.mode] || modeColors.Cash;
+              const k = payKey(p);
+              const busy = busyKey === k;
+              if (canEditPayments && editing && editing.key === k) {
+                return (
+                  <tr key={k} style={{ background: "var(--color-background-secondary)" }}>
+                    <td style={{ ...td, color: "var(--color-text-secondary)" }}>0{idx + 1}</td>
+                    <td style={td}><input type="date" value={editing.date} onChange={e => setEditing(x => ({ ...x, date: e.target.value }))} style={cellInput} /></td>
+                    <td style={td}><input type="number" min="1" value={editing.amount} onChange={e => setEditing(x => ({ ...x, amount: e.target.value }))} style={cellInput} /></td>
+                    <td style={td}>
+                      <select value={editing.mode} onChange={e => setEditing(x => ({ ...x, mode: e.target.value }))} style={cellInput}>
+                        {[...new Set([...PAYMENT_MODES, editing.mode].filter(Boolean))].map(m => <option key={m}>{m}</option>)}
+                      </select>
+                    </td>
+                    <td style={td}><input value={editing.ref} onChange={e => setEditing(x => ({ ...x, ref: e.target.value }))} placeholder="Reference" style={cellInput} /></td>
+                    <td style={{ ...td, color: "var(--color-text-secondary)" }}>{p.by}</td>
+                    <td style={{ ...td, whiteSpace: "nowrap", textAlign: "right" }}>
+                      <button onClick={() => saveEdit(p)} disabled={busy} style={{ ...iconBtn, background: "#639922", color: "white", border: "none", marginRight: 4 }}>{busy ? "Saving…" : "Save"}</button>
+                      <button onClick={() => { setEditing(null); setPayError(""); }} disabled={busy} style={iconBtn}>Cancel</button>
+                    </td>
+                  </tr>
+                );
+              }
               return (
-                <tr key={p.id}>
+                <tr key={k}>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", color: "var(--color-text-secondary)" }}>0{idx + 1}</td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>{p.date}</td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontWeight: 500 }}>{formatCurrency(p.amount)}</td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)" }}><span style={{ fontSize: 11, padding: "2px 7px", borderRadius: 7, fontWeight: 500, background: mc.bg, color: mc.fg }}>{p.mode}</span></td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontSize: 12, color: "var(--color-text-secondary)" }}>{p.ref || "—"}</td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", color: "var(--color-text-secondary)" }}>{p.by}</td>
+                  {canEditPayments && (
+                    <td style={{ ...td, whiteSpace: "nowrap", textAlign: "right" }}>
+                      {p._id ? (
+                        <>
+                          <button onClick={() => startEdit(p)} disabled={busy || !!busyKey} title="Edit payment" style={{ ...iconBtn, marginRight: 4 }}><i className="ti ti-pencil" /></button>
+                          <button onClick={() => removePayment(p)} disabled={busy || !!busyKey} title="Delete payment" style={{ ...iconBtn, color: "#A32D2D" }}>{busy ? "…" : <i className="ti ti-trash" />}</button>
+                        </>
+                      ) : <span style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>Saving…</span>}
+                    </td>
+                  )}
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
+      {payError && (
+        <div style={{ fontSize: 12, color: "#A32D2D", background: "#FCEBEB", borderRadius: 8, padding: "8px 12px", marginTop: -12, marginBottom: 20 }}>{payError}</div>
+      )}
       <div style={{ border: "0.5px solid var(--color-border-tertiary)", borderRadius: 12, padding: "14px 16px" }}>
         <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 12 }}>Log new payment</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 10 }}>
@@ -1630,7 +1730,7 @@ function PaymentsTab({ order, role, onUpdate }) {
             <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginBottom: 5 }}>Mode</div>
             <select value={newPayment.mode} onChange={e => setNewPayment(p => ({ ...p, mode: e.target.value }))}
               style={{ width: "100%", fontSize: 13, padding: "7px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-primary)", fontFamily: "inherit" }}>
-              {["UPI", "Bank transfer", "Cash", "Cheque", "Card", "Payment link", "QR code"].map(m => <option key={m}>{m}</option>)}
+              {PAYMENT_MODES.map(m => <option key={m}>{m}</option>)}
             </select>
           </div>
         </div>
@@ -1841,7 +1941,7 @@ function DeleteOrderModal({ order, onConfirm, onClose }) {
   );
 }
 
-export default function OrderDetail({ order, role, vendors, orders, onBack, onUpdate, onDelete, onVendorClick, currentUser, onVendorCreated }) {
+export default function OrderDetail({ order, role, vendors, orders, onBack, onUpdate, onDelete, onVendorClick, currentUser, onVendorCreated, onServerOrder }) {
   const [tab, setTab] = useState("Order info");
   const [showPrint, setShowPrint] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
@@ -1910,7 +2010,7 @@ export default function OrderDetail({ order, role, vendors, orders, onBack, onUp
         {tab === "Line items" && <LineItemsTab order={order} role={role} vendors={vendors} orders={orders} onUpdate={onUpdate} onVendorCreated={onVendorCreated} />}
         {tab === "Order tracker" && <TrackerTab order={order} role={role} vendors={vendors} onUpdate={onUpdate} currentUser={currentUser} />}
         {tab === "Vendors & production" && canSeeVendors && <VendorsTab order={order} vendors={vendors} role={role} onVendorClick={onVendorClick} />}
-        {tab === "Payments" && canSeePayments && <PaymentsTab order={order} role={role} onUpdate={onUpdate} />}
+        {tab === "Payments" && canSeePayments && <PaymentsTab order={order} role={role} onUpdate={onUpdate} currentUser={currentUser} onServerOrder={onServerOrder} />}
         {tab === "Local expenses" && role === "sales" && <LocalExpensesPanel order={order} role={role} onUpdate={onUpdate} />}
         {tab === "Costs" && role === "admin" && <CostApproval order={order} role={role} onUpdate={onUpdate} />}
       </div>
