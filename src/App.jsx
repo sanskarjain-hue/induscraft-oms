@@ -580,6 +580,7 @@ export default function App() {
                 onDelete={handleDeleteOrder}
                 onVendorClick={(vid) => navigate("vendors", null, vid)}
                 onVendorCreated={v => setAllVendors(prev => [...prev, v])}
+                onServerOrder={saved => { dataVersion.current++; queue.upsertServer(saved); }}
                 currentUser={currentUser} />
             )}
             {page === "vendors" && (
