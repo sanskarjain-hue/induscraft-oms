@@ -375,41 +375,23 @@ export default function App() {
   // "locally" as a pretend success. The form stays open (with the user's data) on error.
   async function handleNewOrder(newOrder) {
     dataVersion.current++;
-    if (creatingRef.current.has(newOrder.id)) {
+    // The server gives the order its ID. A second press while the first request is still out is
+    // refused here; a retry after a lost reply carries the same clientRef, and the server answers
+    // it with the order it already created (no duplicate, no second number used up).
+    const key = newOrder.clientRef || "new-order";
+    if (creatingRef.current.has(key)) {
       throw new Error("This order is already being created — please wait a moment.");
     }
-    creatingRef.current.add(newOrder.id);
+    creatingRef.current.add(key);
     try {
-      let saved;
-      try {
-        saved = await api.createOrder(newOrder);
-      } catch (err) {
-        if (/E11000|duplicate key|already exists/i.test((err && err.message) || "")) {
-          // Either someone else just took this ID, or our own earlier attempt actually
-          // went through and only the reply was lost. Check which.
-          const existing = await api.fetchOrder(newOrder.id).catch(() => null);
-          const mine = existing && existing._id
-            && String(existing.createdBy) === String(currentUser && currentUser.id)
-            && existing.customer && existing.customer.name === newOrder.customer.name
-            && existing.value === newOrder.value;
-          if (mine) {
-            saved = existing;
-          } else {
-            const e = new Error(`Order ID ${newOrder.id} was just taken by another order.`);
-            e.code = "DUPLICATE_ID";
-            throw e;
-          }
-        } else {
-          throw err;
-        }
-      }
+      const saved = await api.createOrder(newOrder);
       if (!saved || !saved._id) throw new Error("The server did not confirm the new order. Please try again.");
       dataVersion.current++;
       queue.upsertServer(saved, { prepend: true });
       navigate("orders", saved._id);
       return saved;
     } finally {
-      creatingRef.current.delete(newOrder.id);
+      creatingRef.current.delete(key);
     }
   }
 
