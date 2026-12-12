@@ -318,7 +318,9 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
 
   // Step 1 — Channel & basics
   const [channel, setChannel] = useState(prefill?.channel || "");
-  const [customOrderId, setCustomOrderId] = useState("");
+  // The order ID is given by the server when the order is saved (next number of the store). This is
+  // only a preview of it, shown on step 1; nobody can type or change it here.
+  const [previewOrderId, setPreviewOrderId] = useState("");
   const [salesperson, setSalesperson] = useState(prefill?.salesperson || currentUser?.name || "");
   const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
   // B2B-only: which marketplace/partner the order came through. Cleared whenever
@@ -355,6 +357,9 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const submittingRef = useRef(false);
+  // Sent with the create request: if the same request reaches the server twice (reply lost, then
+  // "Create order" pressed again), the server returns the order it already made, not a second one.
+  const clientRefRef = useRef(`no_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`);
 
   // If opened from a Won deal, fetch the order ID and clear prefill
   useEffect(() => {
@@ -388,15 +393,15 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
   const saveDraft = useCallback(() => {
     try {
       const draftItems = items.map(it => ({ ...it, images: cleanFiles(it.images), measurementPhotos: cleanFiles(it.measurementPhotos) }));
-      const draft = { step, channel, customOrderId, salesperson, date, tag, custName, custPhone, custAddress, items: draftItems, notes, originalDelivery };
+      const draft = { step, channel, salesperson, date, tag, custName, custPhone, custAddress, items: draftItems, notes, originalDelivery };
       localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
     } catch {}
-  }, [step, channel, customOrderId, salesperson, date, tag, custName, custPhone, custAddress, items, notes, originalDelivery]);
+  }, [step, channel, salesperson, date, tag, custName, custPhone, custAddress, items, notes, originalDelivery]);
 
   useEffect(() => {
     // Only auto-save if the form has been started (channel selected)
     if (channel) saveDraft();
-  }, [channel, customOrderId, salesperson, date, tag, custName, custPhone, custAddress, items, notes, originalDelivery]);
+  }, [channel, salesperson, date, tag, custName, custPhone, custAddress, items, notes, originalDelivery]);
 
   function restoreDraft() {
     try {
@@ -404,8 +409,8 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
       if (!saved) return;
       const d = JSON.parse(saved);
       if (d.step) setStep(d.step);
-      if (d.channel) setChannel(d.channel);
-      if (d.customOrderId) setCustomOrderId(d.customOrderId);
+      // An older draft may carry a typed order ID (customOrderId): ignored, the server gives the ID.
+      if (d.channel) { setChannel(d.channel); refreshPreviewId(d.channel); }
       if (d.salesperson) setSalesperson(d.salesperson);
       if (d.date) setDate(d.date);
       if (d.tag) setTag(d.tag);
@@ -432,22 +437,23 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
   const STEPS = ["Channel & basics", "Customer", "Line items", "Delivery & notes"];
   const TOTAL_STEPS = 4;
 
+  // Preview only: the real ID is taken by the server when the order is saved, so if someone else
+  // saves an order of the same store first, this order simply gets the number after theirs.
+  async function refreshPreviewId(c) {
+    setPreviewOrderId("");
+    if (!c) return;
+    try {
+      const { id } = await fetchNextOrderId(c);
+      setPreviewOrderId(id || "");
+    } catch {
+      setPreviewOrderId("");
+    }
+  }
+
   async function handleChannelChange(c) {
     setChannel(c);
     if (c !== "Wholesale") setTag("");
-    try {
-      const { id } = await fetchNextOrderId(c);
-      setCustomOrderId(id);
-    } catch {
-      // fallback: generate locally if API fails
-      const prefix = CHANNEL_PREFIXES[c] || "XX";
-      const existing = (existingOrders || [])
-        .filter(o => o.id.startsWith(prefix))
-        .map(o => parseInt(o.id.replace(prefix + "-", "")) || 0)
-        .filter(n => !isNaN(n));
-      const max = existing.length > 0 ? Math.max(...existing) : 0;
-      setCustomOrderId(`${prefix}-${String(max + 1).padStart(4, "0")}`);
-    }
+    refreshPreviewId(c);
   }
 
   function validateStep(s) {
@@ -455,7 +461,6 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
     if (s === 1) {
       if (!channel) e.channel = "Select a channel";
       if (!salesperson.trim()) e.salesperson = "Enter salesperson name";
-      if (customOrderId.includes("/")) e.orderId = 'Order ID can\'t contain "/". Use "-" instead.';
     }
     if (s === 2) {
       if (!custName.trim()) e.custName = "Customer name required";
@@ -582,16 +587,10 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
       setSubmitError("Some images failed to upload. Press Retry on them, or remove them (✕), then press Create order again.");
       return;
     }
-    const orderId = customOrderId;
-    // "/" breaks the order's web address (the order could never be saved again). Step 1 already
-    // blocks it; this catches an ID restored from an older saved draft.
-    if (orderId.includes("/")) {
-      setSubmitError('Order ID can\'t contain "/". Go back to step 1 and use "-" instead.');
-      return;
-    }
     const totalValue = items.reduce((s, i) => s + (parseFloat(i.price) * parseInt(i.qty || 1)), 0);
+    // No id: the server gives the order its ID (next number of the store) and the line items theirs.
     const newOrder = {
-      id: orderId,
+      clientRef: clientRefRef.current,
       channel,
       tag: canonicalTag(tag, existingOrders),
       date,
@@ -602,7 +601,6 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
       notes,
       dispatchDetails: null,
       items: items.map((item, idx) => ({
-        id: `i_${orderId}_${idx}`,
         productId: item.productId || `PRD-NEW-${idx + 1}`,
         shopifyHandle: item.shopifyHandle || "",
         inStock: !!item.inStock,
@@ -639,22 +637,19 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      await onSave(newOrder);
+      const saved = await onSave(newOrder);
       clearDraftOnSave();
+      const orderId = saved && saved.id;
       // The order is saved; linking it back is best-effort (the lead window can still link it by hand).
       const src = sourceRef.current;
+      if (!orderId) return;
       if (src && src.quoteId) {
         acceptQuote(src.quoteId, orderId).catch(e => console.warn("Order saved, but the quotation could not be marked accepted:", e && e.message));
       } else if (src && src.dealId) {
         updateDeal(src.dealId, { linkedOrderId: orderId }).catch(e => console.warn("Order saved, but it could not be linked to the lead:", e && e.message));
       }
     } catch (err) {
-      if (err && err.code === "DUPLICATE_ID") {
-        setSubmitError(`${err.message} A fresh ID has been suggested — you can check it on step 1 — then press Create order again.`);
-        try { const { id } = await fetchNextOrderId(channel); setCustomOrderId(id); } catch {}
-      } else {
-        setSubmitError("The order was NOT saved: " + ((err && err.message) || "unknown error") + " Everything you entered is still here — press Create order to try again.");
-      }
+      setSubmitError("The order was NOT saved: " + ((err && err.message) || "unknown error") + " Everything you entered is still here — press Create order to try again.");
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -772,16 +767,12 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
               {channel && (
                 <div>
                   <label style={{ fontSize: 11, color: "#666660", display: "block", marginBottom: 5, fontWeight: 500 }}>Order ID</label>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <input
-                      value={customOrderId}
-                      onChange={e => setCustomOrderId(e.target.value)}
-                      style={{ ...INPUT, background: "#f5f5f3", color: "#1a1a1a", fontWeight: 500, maxWidth: 200 }}
-                      placeholder="e.g. BL-0001"
-                    />
-                    <span style={{ fontSize: 11, color: "#999" }}>Edit if needed — future IDs in this channel will continue from here</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <div style={{ ...INPUT, background: "#f5f5f3", color: "#1a1a1a", fontWeight: 500, maxWidth: 200, width: "auto", minWidth: 110 }}>
+                      {previewOrderId || `${CHANNEL_PREFIXES[channel] || ""}-…`}
+                    </div>
+                    <span style={{ fontSize: 11, color: "#999" }}>Given automatically when the order is saved</span>
                   </div>
-                  {errors.orderId && <div style={{ fontSize: 11, color: "#C0392B", marginTop: 4 }}>{errors.orderId}</div>}
                 </div>
               )}
             </div>

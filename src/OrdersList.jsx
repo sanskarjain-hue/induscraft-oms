@@ -59,7 +59,8 @@ export default function OrdersList({ orders, vendors, role, onOrderClick, onNewO
           onPrefillUsed={onPrefillUsed}
           // The form closes only once the server has confirmed the order; if onNewOrder
           // throws, the form stays open with everything the user typed.
-          onSave={async (newOrder) => { await onNewOrder(newOrder); setShowForm(false); }}
+          // It returns the saved order, whose ID the server gave (the form links it to the quote/lead).
+          onSave={async (newOrder) => { const saved = await onNewOrder(newOrder); setShowForm(false); return saved; }}
           onCancel={() => setShowForm(false)}
         />
       )}
