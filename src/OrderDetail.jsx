@@ -1757,12 +1757,9 @@ function PaymentsTab({ order, role, onUpdate, currentUser, onServerOrder }) {
 }
 
 // ── EDIT ORDER MODAL ──────────────────────────────────────
-// Only these logins may change an existing order's ID (Sanskar, Dec 2026). The server enforces the
-// same list (backend utils/orderNumber.js ORDER_ID_RENAMERS); this only decides what the form shows.
-const ORDER_ID_RENAMERS = ["sanskar"];
-
-function EditOrderModal({ order, orders, onSave, onClose, currentUser }) {
-  const canRenameId = ORDER_ID_RENAMERS.includes(String((currentUser && currentUser.username) || "").toLowerCase());
+// Anyone who can open Edit Order may change the order's ID (lock removed Dec 14 2026). New orders
+// still get their ID from the server. The server refuses an ID or number another order already has.
+function EditOrderModal({ order, orders, onSave, onClose }) {
   const [form, setForm] = useState({
     orderId: order.id || "",
     channel: order.channel || "",
@@ -1778,7 +1775,7 @@ function EditOrderModal({ order, orders, onSave, onClose, currentUser }) {
   const [idError, setIdError] = useState("");
 
   function save() {
-    const newId = canRenameId ? (form.orderId.trim() || order.id) : order.id;
+    const newId = form.orderId.trim() || order.id;
     // "/" breaks the order's web address, so a NEW or changed ID can't contain one. An old ID
     // that already has a slash can stay as it is (other fields still save).
     if (newId !== order.id && newId.includes("/")) {
@@ -1813,19 +1810,10 @@ function EditOrderModal({ order, orders, onSave, onClose, currentUser }) {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div>
               <label style={LABEL}>Order ID</label>
-              {canRenameId ? (
-                <>
-                  <input value={form.orderId} onChange={e => { setIdError(""); setForm(f => ({ ...f, orderId: e.target.value })); }} style={INPUT} />
-                  {idError
-                    ? <div style={{ fontSize: 11, color: "#C0392B", marginTop: 4 }}>{idError}</div>
-                    : <div style={{ fontSize: 10, color: "#BA7517", marginTop: 4 }}>Only you can change this. New orders continue after the highest number.</div>}
-                </>
-              ) : (
-                <>
-                  <div style={{ ...INPUT, color: "var(--color-text-secondary)", cursor: "not-allowed" }}>{order.id}</div>
-                  <div style={{ fontSize: 10, color: "var(--color-text-secondary)", marginTop: 4 }}>Given automatically, can't be changed</div>
-                </>
-              )}
+              <input value={form.orderId} onChange={e => { setIdError(""); setForm(f => ({ ...f, orderId: e.target.value })); }} style={INPUT} />
+              {idError
+                ? <div style={{ fontSize: 11, color: "#C0392B", marginTop: 4 }}>{idError}</div>
+                : <div style={{ fontSize: 10, color: "#BA7517", marginTop: 4 }}>New orders continue after the highest number.</div>}
             </div>
             <div>
               <label style={LABEL}>Channel</label>
@@ -1984,7 +1972,7 @@ export default function OrderDetail({ order, role, vendors, orders, onBack, onUp
         </div>
       </div>
       {showPrint && <PrintView order={order} vendors={vendors} onClose={() => setShowPrint(false)} />}
-      {showEdit && <EditOrderModal order={order} orders={orders} currentUser={currentUser} onSave={updated => { onUpdate(updated); setShowEdit(false); }} onClose={() => setShowEdit(false)} />}
+      {showEdit && <EditOrderModal order={order} orders={orders} onSave={updated => { onUpdate(updated); setShowEdit(false); }} onClose={() => setShowEdit(false)} />}
       {showArchiveConfirm && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div style={{ background: "var(--color-background-primary)", borderRadius: 14, padding: 28, width: 380, boxShadow: "0 10px 40px rgba(0,0,0,0.2)" }}>
