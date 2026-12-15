@@ -321,6 +321,9 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
   // The order ID is given by the server when the order is saved (next number of the store). This is
   // only a preview of it, shown on step 1; nobody can type or change it here.
   const [previewOrderId, setPreviewOrderId] = useState("");
+  // An ID typed over the preview (Dec 15 2026: typing allowed again). Empty = use the automatic one.
+  // The server checks it (no "/", not taken, number not taken) when the order is saved.
+  const [typedOrderId, setTypedOrderId] = useState("");
   const [salesperson, setSalesperson] = useState(prefill?.salesperson || currentUser?.name || "");
   const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
   // B2B-only: which marketplace/partner the order came through. Cleared whenever
@@ -393,15 +396,15 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
   const saveDraft = useCallback(() => {
     try {
       const draftItems = items.map(it => ({ ...it, images: cleanFiles(it.images), measurementPhotos: cleanFiles(it.measurementPhotos) }));
-      const draft = { step, channel, salesperson, date, tag, custName, custPhone, custAddress, items: draftItems, notes, originalDelivery };
+      const draft = { step, channel, typedOrderId, salesperson, date, tag, custName, custPhone, custAddress, items: draftItems, notes, originalDelivery };
       localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
     } catch {}
-  }, [step, channel, salesperson, date, tag, custName, custPhone, custAddress, items, notes, originalDelivery]);
+  }, [step, channel, typedOrderId, salesperson, date, tag, custName, custPhone, custAddress, items, notes, originalDelivery]);
 
   useEffect(() => {
     // Only auto-save if the form has been started (channel selected)
     if (channel) saveDraft();
-  }, [channel, salesperson, date, tag, custName, custPhone, custAddress, items, notes, originalDelivery]);
+  }, [channel, typedOrderId, salesperson, date, tag, custName, custPhone, custAddress, items, notes, originalDelivery]);
 
   function restoreDraft() {
     try {
@@ -409,8 +412,10 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
       if (!saved) return;
       const d = JSON.parse(saved);
       if (d.step) setStep(d.step);
-      // An older draft may carry a typed order ID (customOrderId): ignored, the server gives the ID.
+      // A draft from before Dec 12 carries customOrderId (the then-next number, usually taken by now):
+      // ignored. Only an ID really typed over the preview (typedOrderId) is restored.
       if (d.channel) { setChannel(d.channel); refreshPreviewId(d.channel); }
+      if (typeof d.typedOrderId === "string") setTypedOrderId(d.typedOrderId);
       if (d.salesperson) setSalesperson(d.salesperson);
       if (d.date) setDate(d.date);
       if (d.tag) setTag(d.tag);
@@ -453,6 +458,7 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
   async function handleChannelChange(c) {
     setChannel(c);
     if (c !== "Wholesale") setTag("");
+    setTypedOrderId(""); // a typed ID belongs to the store it was typed for
     refreshPreviewId(c);
   }
 
@@ -461,6 +467,7 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
     if (s === 1) {
       if (!channel) e.channel = "Select a channel";
       if (!salesperson.trim()) e.salesperson = "Enter salesperson name";
+      if (typedOrderId.includes("/")) e.orderId = 'Order ID can\'t contain "/". Use "-" instead.';
     }
     if (s === 2) {
       if (!custName.trim()) e.custName = "Customer name required";
@@ -587,9 +594,18 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
       setSubmitError("Some images failed to upload. Press Retry on them, or remove them (✕), then press Create order again.");
       return;
     }
+    // A typed ID is sent only when it differs from the preview; otherwise no id is sent and the server
+    // gives the next number of the store (the preview may have been taken by someone else meanwhile).
+    const typed = typedOrderId.trim();
+    const sendId = typed && typed !== previewOrderId ? typed : "";
+    if (sendId.includes("/")) {
+      setSubmitError('Order ID can\'t contain "/". Go back to step 1 and use "-" instead.');
+      return;
+    }
     const totalValue = items.reduce((s, i) => s + (parseFloat(i.price) * parseInt(i.qty || 1)), 0);
-    // No id: the server gives the order its ID (next number of the store) and the line items theirs.
+    // The server gives the line items their ids.
     const newOrder = {
+      ...(sendId ? { id: sendId } : {}),
       clientRef: clientRefRef.current,
       channel,
       tag: canonicalTag(tag, existingOrders),
@@ -768,11 +784,19 @@ export default function NewOrderForm({ vendors = [], onSave, onCancel, currentUs
                 <div>
                   <label style={{ fontSize: 11, color: "#666660", display: "block", marginBottom: 5, fontWeight: 500 }}>Order ID</label>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <div style={{ ...INPUT, background: "#f5f5f3", color: "#1a1a1a", fontWeight: 500, maxWidth: 200, width: "auto", minWidth: 110 }}>
-                      {previewOrderId || `${CHANNEL_PREFIXES[channel] || ""}-…`}
-                    </div>
-                    <span style={{ fontSize: 11, color: "#999" }}>Given automatically when the order is saved</span>
+                    <input
+                      value={typedOrderId || previewOrderId}
+                      placeholder={`${CHANNEL_PREFIXES[channel] || ""}-…`}
+                      onChange={e => { setTypedOrderId(e.target.value); setErrors(er => ({ ...er, orderId: undefined })); }}
+                      style={{ ...INPUT, background: "#f5f5f3", color: "#1a1a1a", fontWeight: 500, maxWidth: 200, minWidth: 110 }}
+                    />
+                    <span style={{ fontSize: 11, color: "#999" }}>
+                      {typedOrderId.trim() && typedOrderId.trim() !== previewOrderId
+                        ? "Your own ID. Saving fails if another order already has it."
+                        : "Next number, given when the order is saved. You can type another ID."}
+                    </span>
                   </div>
+                  {errors.orderId && <div style={{ fontSize: 11, color: "#C0392B", marginTop: 4 }}>{errors.orderId}</div>}
                 </div>
               )}
             </div>
