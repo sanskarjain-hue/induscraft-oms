@@ -1757,11 +1757,11 @@ function PaymentsTab({ order, role, onUpdate, currentUser, onServerOrder }) {
 }
 
 // ── EDIT ORDER MODAL ──────────────────────────────────────
-// Anyone who can open Edit Order may change the order's ID (lock removed Dec 14 2026). New orders
-// still get their ID from the server. The server refuses an ID or number another order already has.
+// The order's ID is shown, never editable: once an order is saved its ID can't change, for anyone
+// (iron-clad rule, Sanskar Dec 15 2026; the server refuses it too). An ID can only be chosen on the
+// New Order form.
 function EditOrderModal({ order, orders, onSave, onClose }) {
   const [form, setForm] = useState({
-    orderId: order.id || "",
     channel: order.channel || "",
     tag: order.tag || "",
     salesperson: order.salesperson || "",
@@ -1772,19 +1772,11 @@ function EditOrderModal({ order, orders, onSave, onClose }) {
     custPhone: order.customer?.phone || "",
     custAddress: order.customer?.address || "",
   });
-  const [idError, setIdError] = useState("");
 
   function save() {
-    const newId = form.orderId.trim() || order.id;
-    // "/" breaks the order's web address, so a NEW or changed ID can't contain one. An old ID
-    // that already has a slash can stay as it is (other fields still save).
-    if (newId !== order.id && newId.includes("/")) {
-      setIdError('Order ID can\'t contain "/". Use "-" instead, e.g. BL-0936.');
-      return;
-    }
     onSave({
       ...order,
-      id: newId,
+      id: order.id, // never changes (old IDs, even with "/", keep saving as they are)
       channel: form.channel,
       tag: form.channel === "Wholesale" ? canonicalTag(form.tag, orders) : "",
       salesperson: form.salesperson,
@@ -1810,10 +1802,8 @@ function EditOrderModal({ order, orders, onSave, onClose }) {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div>
               <label style={LABEL}>Order ID</label>
-              <input value={form.orderId} onChange={e => { setIdError(""); setForm(f => ({ ...f, orderId: e.target.value })); }} style={INPUT} />
-              {idError
-                ? <div style={{ fontSize: 11, color: "#C0392B", marginTop: 4 }}>{idError}</div>
-                : <div style={{ fontSize: 10, color: "#BA7517", marginTop: 4 }}>New orders continue after the highest number.</div>}
+              <div style={{ ...INPUT, color: "var(--color-text-secondary)", cursor: "not-allowed" }}>{order.id}</div>
+              <div style={{ fontSize: 10, color: "var(--color-text-secondary)", marginTop: 4 }}>Can't be changed after the order is created</div>
             </div>
             <div>
               <label style={LABEL}>Channel</label>
