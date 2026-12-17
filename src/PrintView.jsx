@@ -551,6 +551,24 @@ function CustomerCopy({ order, pay, onPayChange, payError }) {
         </tbody>
       </table>
 
+      {/* Measurement drawings, so the customer can check the sizes they agreed to */}
+      {items.some(i => splitFiles(i.measurementPhotos).pics.length || splitFiles(i.measurementPhotos).others.length) && (
+        <>
+          <div className="pv-lbl" style={{ marginTop: 10 }}>Measurement drawings <span>please check the sizes</span></div>
+          {items.map((item, idx) => {
+            const m = splitFiles(item.measurementPhotos);
+            if (!m.pics.length && !m.others.length) return null;
+            return (
+              <div key={idx} style={{ marginBottom: 6 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, margin: "4px 0 3px" }}>{idx + 1}. {item.name}</div>
+                {m.pics.length > 0 && <div className="pv-g3">{m.pics.map((f, i) => <Photo key={i} f={f} height="50mm" no={"M" + (i + 1)} />)}</div>}
+                {m.others.length > 0 && <div style={{ fontSize: 10, marginTop: 3 }}>+ {m.others.map((f, i) => fileName(f, "file " + (i + 1))).join(", ")} (shared separately)</div>}
+              </div>
+            );
+          })}
+        </>
+      )}
+
       <div className="pv-totals" style={{ display: "grid", gridTemplateColumns: "1fr 72mm", gap: "8mm", marginTop: 10, alignItems: "start" }}>
         <div>
           {pay && (
