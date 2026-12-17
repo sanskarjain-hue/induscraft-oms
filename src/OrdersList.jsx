@@ -3,6 +3,7 @@ import { useSticky } from "./sticky";
 import { Badge, channelVariant, stageVariant, delayStatus, DelayDot, formatCurrency, isNewOrder, isPastOrder, firstItemImageSrc, daysOverdue, startOfToday, channelLabel, collectB2BTags } from "./ui";
 import { STAGES, channelsFor } from "./data";
 import NewOrderForm from "./NewOrderForm";
+import { OrderCard, OrderCardGrid, ViewToggle, useViewMode } from "./OrderCards";
 
 export default function OrdersList({ orders, vendors, role, onOrderClick, onNewOrder, prefill, onPrefillUsed, currentUser }) {
   const [channelFilter, setChannelFilter] = useSticky("orders", "channelFilter", "All");
@@ -11,6 +12,7 @@ export default function OrdersList({ orders, vendors, role, onOrderClick, onNewO
   const [tagFilter, setTagFilter] = useSticky("orders", "tagFilter", "All");
   const [search, setSearch] = useSticky("orders", "search", "");
   const [showForm, setShowForm] = useState(false);
+  const [view, setView] = useViewMode("orders");
 
   // Auto-open form when a prefill arrives from Pipeline won deal
   useEffect(() => {
@@ -110,8 +112,30 @@ export default function OrdersList({ orders, vendors, role, onOrderClick, onNewO
             <option value="__untagged__">Untagged (B2B)</option>
           </select>
         )}
+        <div style={{ marginLeft: "auto" }}><ViewToggle mode={view} onChange={setView} /></div>
       </div>
 
+      {view === "cards" && (
+        filtered.length === 0 ? (
+          <div style={{ background: "var(--color-background-primary)", border: "0.5px solid var(--color-border-tertiary)", borderRadius: 12, padding: 32, textAlign: "center", color: "var(--color-text-secondary)", fontSize: 13 }}>No orders found</div>
+        ) : (
+          <OrderCardGrid>
+            {filtered.map(o => {
+              // Same stage / overdue / status rules as the table rows below.
+              const late = daysOverdue(o, today);
+              const ds = delayStatus(o);
+              return (
+                <OrderCard key={o.id} order={o} onClick={() => onOrderClick(o.id)}
+                  stageIdx={Math.min(...o.items.map(i => i.stageIndex))}
+                  statusKey={late > 0 ? "overdue" : ds === "delayed" ? "delayed" : "on-track"}
+                  late={late} isNew={isNewOrder(o)} />
+              );
+            })}
+          </OrderCardGrid>
+        )
+      )}
+
+      {view === "table" && (
       <div style={{ background: "var(--color-background-primary)", border: "0.5px solid var(--color-border-tertiary)", borderRadius: 12, overflow: "hidden" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
           <thead>
@@ -182,6 +206,7 @@ export default function OrdersList({ orders, vendors, role, onOrderClick, onNewO
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }

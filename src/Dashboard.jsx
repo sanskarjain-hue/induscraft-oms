@@ -7,6 +7,7 @@ import {
   CountUp, channelLabel, collectB2BTags,
 } from "./ui";
 import { STAGES, CHANNELS } from "./data";
+import { OrderCard, OrderCardGrid, ViewToggle, useViewMode } from "./OrderCards";
 
 const ATTENTION_ORDER = ["vendor", "raw", "warehouse", "qcfail"];
 
@@ -22,6 +23,7 @@ export default function Dashboard({ orders, role, onOrderClick }) {
   // Default: most urgent first (overdue, then blocked at a gate, then nearest delivery date).
   const [sortBy, setSortBy] = useSticky("home", "sortBy", "urgency");
   const [sortDir, setSortDir] = useSticky("home", "sortDir", "desc");
+  const [view, setView] = useViewMode("home");
 
   const today = startOfToday();
   const activeOrders = orders.filter(o => o.status !== "archived" && !isPastOrder(o));
@@ -212,7 +214,7 @@ export default function Dashboard({ orders, role, onOrderClick }) {
           )}
         </div>
         <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginTop: 8 }}>
-          Click a count to list those orders. The "Needs attention" column in the table shows what each order is waiting on.
+          Click a count to list those orders. Each order's orange tags show what it is waiting on.
         </div>
       </div>
 
@@ -241,7 +243,7 @@ export default function Dashboard({ orders, role, onOrderClick }) {
         })}
       </div>
       <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginBottom: 18 }}>
-        Click a card to filter the table. Each order is grouped by its least-advanced item.
+        Click a count to filter the orders below. Each order is grouped by its least-advanced item.
       </div>
 
       {/* Filters */}
@@ -279,8 +281,28 @@ export default function Dashboard({ orders, role, onOrderClick }) {
           <option value="All">All stages</option>
           {STAGES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
-        <div style={{ marginLeft: "auto", fontSize: 12, color: "var(--color-text-secondary)" }}>
-          Showing {sorted.length} of {total} order{total !== 1 ? "s" : ""}
+        {view === "cards" && (
+          // Cards have no column headers to click, so sorting gets its own menu (same sort state as the table).
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <select value={sortBy} onChange={e => { setSortBy(e.target.value); setSortDir("desc"); }} aria-label="Sort orders"
+              style={{ fontSize: 12, padding: "6px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-primary)", fontFamily: "inherit" }}>
+              <option value="urgency">Sort: Needs attention</option>
+              <option value="date">Sort: Order date</option>
+              <option value="delivery">Sort: Exp. delivery</option>
+              <option value="value">Sort: Value</option>
+              <option value="stage">Sort: Stage</option>
+            </select>
+            <button onClick={() => setSortDir(d => d === "desc" ? "asc" : "desc")} title={sortDir === "desc" ? "Descending (click to flip)" : "Ascending (click to flip)"}
+              style={{ fontSize: 12, padding: "5px 9px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-primary)", cursor: "pointer", fontFamily: "inherit" }}>
+              {sortDir === "desc" ? "\u2193" : "\u2191"}
+            </button>
+          </div>
+        )}
+        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>
+            Showing {sorted.length} of {total} order{total !== 1 ? "s" : ""}
+          </span>
+          <ViewToggle mode={view} onChange={setView} />
         </div>
       </div>
 
@@ -302,9 +324,29 @@ export default function Dashboard({ orders, role, onOrderClick }) {
         </div>
       )}
 
-      {/* Table */}
-      <div style={{ background: "var(--color-background-primary)", border: "0.5px solid var(--color-border-tertiary)", borderRadius: 12, overflow: "hidden" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+      {/* Cards */}
+      {view === "cards" && sorted.length > 0 && (
+        <OrderCardGrid>
+          {sorted.map(o => {
+            const m = meta.get(o.id);
+            const ds = delayStatus(o);
+            return (
+              <OrderCard key={o.id} order={o} onClick={() => onOrderClick(o.id)}
+                stageIdx={m.stage}
+                aheadCount={o.items.filter(i => i.stageIndex > m.stage).length}
+                statusKey={m.overdue ? "overdue" : ds === "delayed" ? "delayed" : "on-track"}
+                late={m.late} rescheduled={m.overdue && ds === "delayed"}
+                isNew={isNewOrder(o)}
+                delivery={latestDeliveryDate(o)}
+                attention={m.attention} />
+            );
+          })}
+        </OrderCardGrid>
+      )}
+
+      {/* Table (and the empty message, for both views) */}
+      <div style={{ background: "var(--color-background-primary)", border: "0.5px solid var(--color-border-tertiary)", borderRadius: 12, overflow: "hidden", display: view === "cards" && sorted.length > 0 ? "none" : undefined }}>
+        {view === "table" && <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
           <thead>
             <tr style={{ background: "var(--color-background-secondary)" }}>
               <TH field="date">Order date</TH>
@@ -387,7 +429,7 @@ export default function Dashboard({ orders, role, onOrderClick }) {
               );
             })}
           </tbody>
-        </table>
+        </table>}
         {sorted.length === 0 && (
           <div style={{ padding: 32, textAlign: "center", color: "var(--color-text-secondary)", fontSize: 13 }}>
             {total === 0 ? (
