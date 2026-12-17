@@ -175,6 +175,20 @@ export default function App() {
   // "Server is waking up" signal from api.js
   useEffect(() => api.onServerSlow(setServerSlow), []);
 
+  // Red count on Leads: follow-up reminders waiting (quotes to chase, lost leads worth a call).
+  // Fetched on login, on every page change, every 5 minutes, and whenever a reminder is answered.
+  const [nudgeCount, setNudgeCount] = useState(0);
+  const nudgeRole = currentUser?.role;
+  useEffect(() => {
+    if (nudgeRole !== "admin" && nudgeRole !== "sales") { setNudgeCount(0); return; }
+    let live = true;
+    const load = () => api.fetchNudges().then(r => { if (live) setNudgeCount(Number(r && r.count) || 0); }).catch(() => {});
+    load();
+    const t = setInterval(load, 5 * 60 * 1000);
+    window.addEventListener("oms:nudges-changed", load);
+    return () => { live = false; clearInterval(t); window.removeEventListener("oms:nudges-changed", load); };
+  }, [nudgeRole, page]);
+
   // Brief "All changes saved" confirmation after pending saves finish
   const prevSaving = useRef(0);
   useEffect(() => {
@@ -461,7 +475,7 @@ export default function App() {
               <div className="app-nav-brand" style={{ fontSize: 15, fontWeight: 600, color: "var(--color-text-primary)", letterSpacing: "-0.3px" }}>
                 <span style={{ color: "#C0392B", fontWeight: 600 }}>Induscraft</span> <span style={{ color: "var(--color-text-secondary)", fontWeight: 400, fontSize: 13 }}>OMS</span>
               </div>
-              <NavMenu role={role} page={page} onNavigate={p => navigate(p)} />
+              <NavMenu role={role} page={page} onNavigate={p => navigate(p)} badges={{ pipeline: nudgeCount }} />
             </div>
             <div className="app-nav-right" style={{ display: "flex", alignItems: "center", gap: 10 }}>
               {loading && <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>Loading...</div>}

@@ -461,6 +461,33 @@ export async function deleteDeal(id) {
   return apiFetch(`/deals/${id}`, { method: "DELETE" });
 }
 
+// ── FOLLOW-UP REMINDERS ("Needs action" on Leads > Today, red count on Leads) ──
+// { quotes: [...], revive: [...], count }. Salespeople get only their own; the server decides.
+export async function fetchNudges() {
+  return apiFetch("/deals/nudges");
+}
+
+// Answer a lost-lead reminder: action is "reopen" (back to Warm), "later" (still not ready) or
+// "dismiss" (not interested, no more reminders). Returns the updated deal.
+export async function answerRevival(id, action) {
+  return apiFetch(`/deals/${id}/revival`, { method: "POST", body: JSON.stringify({ action }) });
+}
+
+// Notes on the lead that a WhatsApp message was sent from the app (template id only, not the text).
+export async function logDealWhatsApp(id, template) {
+  return apiFetch(`/deals/${id}/whatsapp`, { method: "POST", body: JSON.stringify({ template }) });
+}
+
+// "Followed up" on a quote reminder: restarts its no-reply clock.
+export async function markQuoteFollowedUp(id) {
+  return apiFetch(`/quotes/${id}/followed-up`, { method: "POST", body: JSON.stringify({}) });
+}
+
+// Tells the top bar to refresh the red count on Leads (after any reminder is handled).
+export function nudgesChanged() {
+  try { window.dispatchEvent(new Event("oms:nudges-changed")); } catch (e) { /* no window */ }
+}
+
 // ── COMMISSION ───────────────────────────────────────────
 // month is "YYYY-MM"; leave it out for the current month. Salespeople get only their own numbers;
 // the server decides, so nothing here can widen that.

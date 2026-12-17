@@ -7,6 +7,7 @@ import TodayView from "./TodayView";
 import { followUpState, todayStr } from "./followUp";
 import { QuotesSection, ConvertQuoteModal, useDealQuotes, StatusPill as QuoteStatusPill } from "./QuoteEditor";
 import { inr as inrFull } from "./quoteMath";
+import WhatsAppPanel from "./WhatsAppPanel";
 
 const ACTIVE_STAGES = ["New Inquiry", "Warm", "Cold", "Negotiation"];
 const ALL_STAGES = ["New Inquiry", "Warm", "Cold", "Negotiation", "Won", "Lost"];
@@ -248,6 +249,9 @@ function DealDetailModal({ deal, onUpdate, onDelete, onClose, onCreateOrder, onR
   useEffect(() => { setWonQuoteId(firstOpenId); }, [firstOpenId]);
   const [logText, setLogText] = useState("");
   const [saving, setSaving] = useState(false);
+  const [showWa, setShowWa] = useState(false);
+  // The quote a WhatsApp message talks about: the newest one marked Sent, else the newest open one.
+  const waQuote = (quotes || []).find(q => q.status === "Sent" && !q.orderId) || openQuotes[0] || null;
   const [showLostReasons, setShowLostReasons] = useState(false);
   const [showWonConfirm, setShowWonConfirm] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -313,6 +317,9 @@ function DealDetailModal({ deal, onUpdate, onDelete, onClose, onCreateOrder, onR
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <StagePill stage={deal.stage} />
+            {!editing && <button onClick={() => setShowWa(v => !v)} aria-expanded={showWa} title="Send a WhatsApp message"
+              style={{ fontSize: 11, padding: "3px 10px", borderRadius: 7, border: "0.5px solid #25D366", background: showWa ? "#DDF0D2" : "transparent", color: "#1E6B34", cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <i className="ti ti-brand-whatsapp" style={{ fontSize: 13 }} aria-hidden="true" />WhatsApp</button>}
             {!editing && <button onClick={() => setEditing(true)} style={{ fontSize: 11, padding: "3px 10px", borderRadius: 7, border: "0.5px solid var(--color-border-secondary)", background: "transparent", color: "var(--color-text-secondary)", cursor: "pointer", fontFamily: "inherit" }}>Edit</button>}
             {role === "admin" && <button onClick={() => setConfirmDelete(true)} style={{ fontSize: 11, padding: "3px 10px", borderRadius: 7, border: "0.5px solid #F09595", background: "transparent", color: "#791F1F", cursor: "pointer", fontFamily: "inherit" }}>Delete</button>}
             <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-text-secondary)", fontSize: 20 }}><i className="ti ti-x" /></button>
@@ -320,6 +327,15 @@ function DealDetailModal({ deal, onUpdate, onDelete, onClose, onCreateOrder, onR
         </div>
 
         <div style={{ flex: 1, overflowY: "auto", padding: 24 }}>
+          {showWa && !editing && (
+            <div style={{ marginTop: -14, marginBottom: 14 }}>
+              <WhatsAppPanel phone={deal.customerPhone} dealId={deal._id}
+                ctx={{ name: deal.customerName, channel: deal.channel, enquiry: deal.enquiry, rep: deal.salesperson,
+                  quote: waQuote ? { number: waQuote.number, total: waQuote.total, date: waQuote.date, validDays: waQuote.validDays } : null }}
+                initial={deal.stage === "Lost" ? "checkin" : waQuote && waQuote.status === "Sent" ? "quote" : "visit"}
+                onSent={updated => { if (updated) onUpdate(updated); }} onClose={() => setShowWa(false)} />
+            </div>
+          )}
           {editing ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 16 }}>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
@@ -761,7 +777,22 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
   }
   function clearFilters() { setFChannel("All"); setFSalesperson("All"); setFStage("All"); setFValue(0); setFSearch(""); setFQuick(""); }
 
-  useEffect(() => { loadDeals(); }, []);
+  useEffect(() => { loadDeals(); loadNudges(); }, []);
+
+  // "Needs action" reminders (quotes to chase, lost leads worth another call). Shown on Today.
+  const [nudges, setNudges] = useState(null);
+  async function loadNudges() {
+    try { setNudges(await api.fetchNudges()); } catch { /* the list just stays hidden */ }
+  }
+  // After a reminder is answered: fresh reminders and fresh leads (a reopened lead is open again).
+  async function afterNudge() {
+    try { setDeals(await api.fetchDeals()); } catch {}
+    await loadNudges();
+  }
+  function openDealById(id) {
+    const d = deals.find(x => x._id === id);
+    if (d) setOpenDeal(d);
+  }
 
   async function loadDeals() {
     setLoading(true);
@@ -781,6 +812,7 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
   function handleUpdate(updated) {
     setDeals(prev => prev.map(d => d._id === updated._id ? updated : d));
     setOpenDeal(updated);
+    loadNudges(); // a call, WhatsApp or stage move can clear a reminder
   }
 
   // After a quote is saved / copied / deleted the server updates the lead (estimated value, log).
@@ -828,6 +860,18 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
     return activeDeals.filter(d => followUpState(d, t).bucket === "today").length;
   }, [deals]);
 
+  // Reminders follow the store / salesperson / search filters, like the deals under them.
+  const shownNudges = useMemo(() => {
+    if (!nudges) return null;
+    const q = fSearch.toLowerCase();
+    const keep = n => (fChannel === "All" || n.channel === fChannel)
+      && (fSalesperson === "All" || n.salesperson === fSalesperson)
+      && (!q || (n.customerName || "").toLowerCase().includes(q) || (n.customerPhone || "").includes(fSearch) || (n.number || "").toLowerCase().includes(q) || (n.dealNumber || "").toLowerCase().includes(q));
+    return { quotes: (nudges.quotes || []).filter(keep), revive: (nudges.revive || []).filter(keep) };
+  }, [nudges, fChannel, fSalesperson, fSearch]);
+  const nudgeCount = shownNudges ? shownNudges.quotes.length + shownNudges.revive.length : 0;
+  const todayCount = dueTodayCount + nudgeCount;
+
   const vr = VALUE_RANGES[fValue];
   const filtered = useMemo(() => {
     const quick = QUICK[fQuick];
@@ -867,7 +911,7 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
         <div style={{ fontSize: 20, fontWeight: 500 }}>Leads</div>
         <div className="pl-head-actions" style={{ display: "flex", gap: 8 }}>
           <div style={{ display: "flex", border: "0.5px solid var(--color-border-secondary)", borderRadius: 8, overflow: "hidden" }}>
-            {[["today", dueTodayCount > 0 ? `Today (${dueTodayCount})` : "Today"], ["table", "Table"], ["kanban", "Kanban"], ["closed", "Closed"]].map(([v, l]) => (
+            {[["today", todayCount > 0 ? `Today (${todayCount})` : "Today"], ["table", "Table"], ["kanban", "Kanban"], ["closed", "Closed"]].map(([v, l]) => (
               <button key={v} onClick={() => setView(v)} style={{
                 fontSize: 12, padding: "6px 14px", border: "none", cursor: "pointer", fontFamily: "inherit",
                 background: view === v ? "var(--color-text-primary)" : "transparent",
@@ -931,7 +975,8 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
       {loading ? (
         <div style={{ padding: 40, textAlign: "center", color: "var(--color-text-secondary)", fontSize: 13 }}>Loading...</div>
       ) : view === "today" ? (
-        <TodayView deals={filtered} role={role} onOpen={setOpenDeal} onDealChanged={replaceDeal} />
+        <TodayView deals={filtered} role={role} onOpen={setOpenDeal} onDealChanged={d => { replaceDeal(d); loadNudges(); api.nudgesChanged(); }}
+          nudges={shownNudges} onOpenDealId={openDealById} onNudgesChanged={afterNudge} />
       ) : view === "kanban" ? (
         <>
           {moveError && (
