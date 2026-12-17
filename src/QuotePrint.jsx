@@ -31,7 +31,7 @@ const PRINT_STYLE = `
   .q-items th { background: #1a1a1a; color: #fff; font-size: 10px; text-transform: uppercase; letter-spacing: 0.4px; padding: 6px; text-align: left; }
   .q-items td { border-bottom: 0.5px solid #ccc; padding: 7px 6px; vertical-align: top; }
   .q-items .num { text-align: right; white-space: nowrap; }
-  .q-items img { width: 70px; height: 70px; object-fit: cover; border: 0.5px solid #ccc; border-radius: 3px; display: block; }
+  .q-items img { width: 140px; height: 140px; object-fit: contain; background: #fafafa; border: 0.5px solid #ccc; border-radius: 3px; display: block; }
   .q-sub { color: #555; font-size: 11px; margin-top: 2px; white-space: pre-wrap; }
   .q-totals { margin-left: auto; width: 300px; border-collapse: collapse; margin-bottom: 6px; }
   .q-totals td { padding: 5px 6px; font-size: 12px; }
@@ -103,7 +103,7 @@ export function QuoteSheet({ quote, company, pay }) {
         <thead>
           <tr>
             <th style={{ width: 22 }}>#</th>
-            {hasPhotos && <th style={{ width: 80 }}>Photo</th>}
+            {hasPhotos && <th style={{ width: 150 }}>Photo</th>}
             <th>Item</th>
             <th className="num">Qty</th>
             <th className="num">Rate</th>
