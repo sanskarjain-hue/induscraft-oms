@@ -202,6 +202,12 @@ div[style*="position: fixed"][style*="rgba(0"]:not(.print-overlay) { animation: 
 .oc-toggle button { font-size: 12px; padding: 5px 11px; border: none; background: transparent; color: var(--color-text-secondary); cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 4px; }
 .oc-toggle button.on { background: var(--color-text-primary); color: var(--color-background-primary); }
 
+/* Quotes page */
+.qt-list { display: flex; flex-direction: column; gap: 10px; }
+.qt-row { display: flex; gap: 14px; background: var(--color-background-primary); border: 0.5px solid var(--color-border-tertiary); border-radius: 12px; padding: 12px; }
+.qt-photo { width: 104px; height: 88px; flex-shrink: 0; border-radius: 8px; overflow: hidden; background: var(--color-background-tertiary); display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--color-text-secondary); font-size: 26px; }
+.qt-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
 /* ── 5. RESPONSIVE ─────────────────────────────────────────────────
    The nav is deliberately NOT allowed to wrap: the save/connection banners are
    position:sticky at top:52px, so the nav must stay exactly 52px tall.      */
@@ -245,6 +251,8 @@ div[style*="position: fixed"][style*="rgba(0"]:not(.print-overlay) { animation: 
   .oc-body { padding: 9px 10px; }
   .oc-nophoto i { font-size: 26px; }
   .oc-nophoto span { display: none; }
+  .qt-row { gap: 10px; padding: 10px; }
+  .qt-photo { width: 72px; height: 72px; }
   .dash-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   /* two/three-up form rows stack into one column */
   [style*="grid-template-columns: 1fr 1fr"],

@@ -347,6 +347,11 @@ export async function fetchQuotes(dealId) {
   return apiFetch(`/quotes?dealId=${encodeURIComponent(dealId)}`);
 }
 
+// Every quote this user may see (admin: all; sales: their own), newest first.
+export async function fetchAllQuotes() {
+  return apiFetch("/quotes");
+}
+
 export async function createQuote(data) {
   return apiFetch("/quotes", { method: "POST", body: JSON.stringify(data) });
 }

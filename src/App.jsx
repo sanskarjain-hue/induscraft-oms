@@ -3,6 +3,7 @@ import { ROLES } from "./data";
 import * as api from "./api";
 import { OrderSaveQueue, computePatch } from "./orderSync";
 import Dashboard from "./Dashboard";
+import Quotes from "./Quotes";
 import OrdersList from "./OrdersList";
 import OrderDetail from "./OrderDetail";
 import { VendorsSection, AfterSales, Reports } from "./Sections";
@@ -614,6 +615,7 @@ export default function App() {
             {page === "dailyreport" && (role === "admin" || role === "sales" || role === "accountant") && <DailyReport onOrderClick={id => navigate("orders", id)} />}
             {page === "payouts" && role === "admin" && <Payouts onOrderClick={id => navigate("orders", id)} />}
             {page === "visits" && (role === "admin" || role === "sales") && <Visits role={role} onOpenPipeline={() => navigate("pipeline")} />}
+            {page === "quotes" && (role === "admin" || role === "sales") && <Quotes currentUser={currentUser} role={role} onOpenOrder={id => navigate("orders", id)} onCreateOrder={(prefill) => { setPrefillOrder(prefill); navigate("orders", null); }} />}
             {page === "pipeline" && (role === "admin" || role === "sales") && <Pipeline currentUser={currentUser} role={role} onOpenSales={() => navigate("sales")} onCreateOrder={(prefill) => { setPrefillOrder(prefill); navigate("orders", null); }} />}
             </div>
             )}

@@ -18,6 +18,7 @@ export const NAV_GROUPS = [
     id: "sales", label: "Sales", icon: "ti-briefcase",
     items: [
       { id: "pipeline", label: "Leads", icon: "ti-chart-dots" },
+      { id: "quotes", label: "Quotes", icon: "ti-file-invoice" },
       { id: "visits", label: "Walk-ins", icon: "ti-walk" },
       { id: "sales", label: "Targets", icon: "ti-target-arrow" },
       { id: "dailyreport", label: "Daily report", icon: "ti-brand-whatsapp" },
@@ -35,7 +36,7 @@ export const NAV_GROUPS = [
 
 // Which pages each role can open. Admin sees everything in NAV_GROUPS.
 const ROLE_PAGES = {
-  sales: ["dashboard", "orders", "pastorders", "pipeline", "visits", "sales", "dailyreport"],
+  sales: ["dashboard", "orders", "pastorders", "pipeline", "quotes", "visits", "sales", "dailyreport"],
   qc: ["dashboard", "orders"],
   accountant: ["dashboard", "orders", "pastorders", "dailyreport"],
 };
