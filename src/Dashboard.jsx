@@ -8,10 +8,11 @@ import {
 } from "./ui";
 import { STAGES, CHANNELS } from "./data";
 import { OrderCard, OrderCardGrid, ViewToggle, useViewMode } from "./OrderCards";
+import MyStoresPanel from "./StoreManager";
 
 const ATTENTION_ORDER = ["vendor", "raw", "warehouse", "qcfail"];
 
-export default function Dashboard({ orders, role, onOrderClick }) {
+export default function Dashboard({ orders, role, onOrderClick, onOpenDeal, onOpenReport }) {
   const [channelFilter, setChannelFilter] = useSticky("home", "channelFilter", "All");
   // "All" | "__untagged__" | a tag name. Only meaningful for B2B orders — see
   // showTagFilter below, same convention as OrdersList.
@@ -184,6 +185,10 @@ export default function Dashboard({ orders, role, onOrderClick }) {
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
         <div style={{ fontSize: 20, fontWeight: 500 }}>Home</div>
       </div>
+
+      {/* Store managers: their stores' critical items and today's report. Shows nothing for anyone else. */}
+      <MyStoresPanel orders={orders} role={role} onOrderClick={onOrderClick}
+        onOpenDeal={onOpenDeal || (() => {})} onOpenReport={onOpenReport || (() => {})} />
 
       {/* Needs attention */}
       <div style={{ background: "var(--color-background-primary)", border: "0.5px solid var(--color-border-tertiary)", borderRadius: 12, padding: "12px 16px", marginBottom: 14 }}>

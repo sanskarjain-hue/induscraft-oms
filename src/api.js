@@ -488,6 +488,11 @@ export async function fetchOverviewDetail(month, metric, key = "") {
 // ── DAILY REPORT ─────────────────────────────────────────
 // Today's (IST) enquiries, payments and booked orders for one store channel, or "all" of this
 // person's stores. A sales user only gets their own stores; the reply lists them as allowedChannels.
+// Store managers: open leads of the stores this user manages (Home "My stores" panel).
+export async function fetchStoreLeads() {
+  return apiFetch("/stores/leads");
+}
+
 export async function fetchDailyReport(channel = "all") {
   return apiFetch(`/reports/daily?channel=${encodeURIComponent(channel)}`);
 }

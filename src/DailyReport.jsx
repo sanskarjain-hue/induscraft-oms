@@ -59,7 +59,7 @@ export function buildReportText(r) {
   return lines.join("\n");
 }
 
-async function copyText(text) {
+export async function copyText(text) {
   try {
     if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
   } catch (e) { /* fall through to the old way */ }
@@ -90,8 +90,8 @@ const Row = ({ left, right }) => (
 );
 const Empty = () => <div style={{ fontSize: 12, ...MUTED }}>None today</div>;
 
-export default function DailyReport({ onOrderClick }) {
-  const [channel, setChannel] = useState("all");
+export default function DailyReport({ onOrderClick, initialChannel = "all" }) {
+  const [channel, setChannel] = useState(initialChannel || "all");
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");

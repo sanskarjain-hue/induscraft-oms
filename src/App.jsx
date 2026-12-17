@@ -112,9 +112,16 @@ function LoginScreen({ onLogin, serverSlow }) {
   );
 }
 
+function landingPage(user) {
+  if (user?.role !== "sales") return "dashboard";
+  return Array.isArray(user.manages) && user.manages.length ? "dashboard" : "sales";
+}
+
 export default function App() {
-  // Salespeople land on their commission meter; everyone else on the dashboard.
-  const [page, setPage] = useState(() => (api.getStoredUser()?.role === "sales" ? "sales" : "dashboard"));
+  // Salespeople land on their commission meter; everyone else, and a salesperson who manages a
+  // store, on the dashboard (Home), where the "My stores" panel is.
+  const [page, setPage] = useState(() => landingPage(api.getStoredUser()));
+  const [reportChannel, setReportChannel] = useState("all");
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [prefillOrder, setPrefillOrder] = useState(null);
   const [selectedVendorId, setSelectedVendorId] = useState(null);
@@ -453,7 +460,7 @@ export default function App() {
     <div style={{ minHeight: "100vh", background: "var(--color-background-tertiary)", fontFamily: "'DM Sans', sans-serif" }}>
       <ConfirmHost />
       {!currentUser ? (
-        <LoginScreen onLogin={user => { setCurrentUser(user); setPage(user?.role === "sales" ? "sales" : "dashboard"); }} serverSlow={serverSlow} />
+        <LoginScreen onLogin={user => { setCurrentUser(user); setPage(landingPage(user)); }} serverSlow={serverSlow} />
       ) : (
         <>
           <nav className="app-nav" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 24px", height: 52, borderBottom: "0.5px solid var(--color-border-tertiary)", background: "var(--color-background-primary)", position: "sticky", top: 0, zIndex: 100 }}>
@@ -461,7 +468,7 @@ export default function App() {
               <div className="app-nav-brand" style={{ fontSize: 15, fontWeight: 600, color: "var(--color-text-primary)", letterSpacing: "-0.3px" }}>
                 <span style={{ color: "#C0392B", fontWeight: 600 }}>Induscraft</span> <span style={{ color: "var(--color-text-secondary)", fontWeight: 400, fontSize: 13 }}>OMS</span>
               </div>
-              <NavMenu role={role} page={page} onNavigate={p => navigate(p)} />
+              <NavMenu role={role} page={page} onNavigate={p => { if (p === "dailyreport") setReportChannel("all"); navigate(p); }} />
             </div>
             <div className="app-nav-right" style={{ display: "flex", alignItems: "center", gap: 10 }}>
               {loading && <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>Loading...</div>}
@@ -562,7 +569,8 @@ export default function App() {
               </>
             ) : (
             <div key={page + (selectedOrderId ? ":detail" : "")} className="page-fade">
-            {page === "dashboard" && <Dashboard orders={allOrders} role={role} onOrderClick={(id) => navigate("orders", id)} />}
+            {page === "dashboard" && <Dashboard orders={allOrders} role={role} onOrderClick={(id) => navigate("orders", id)}
+              onOpenDeal={openDeal} onOpenReport={ch => { setReportChannel(ch || "all"); navigate("dailyreport"); }} />}
             {page === "orders" && !selectedOrderId && (
               <OrdersList orders={allOrders} vendors={allVendors} role={role}
                 onOrderClick={(id) => navigate("orders", id)}
@@ -612,7 +620,7 @@ export default function App() {
             {page === "settings" && role === "admin" && <Settings currentUser={currentUser} />}
             {page === "sales" && (role === "admin" || role === "sales") && <MySales role={role} onOpenPipeline={() => navigate("pipeline")} onOpenLeads={openLeads} onOrderClick={id => navigate("orders", id)} />}
             {page === "overview" && role === "admin" && <Overview onOpenPayouts={() => navigate("payouts")} onOpenPipeline={() => navigate("pipeline")} onOpenLeads={openLeads} onOpenDeal={openDeal} onOrderClick={id => navigate("orders", id)} />}
-            {page === "dailyreport" && (role === "admin" || role === "sales" || role === "accountant") && <DailyReport onOrderClick={id => navigate("orders", id)} />}
+            {page === "dailyreport" && (role === "admin" || role === "sales" || role === "accountant") && <DailyReport key={reportChannel} initialChannel={reportChannel} onOrderClick={id => navigate("orders", id)} />}
             {page === "payouts" && role === "admin" && <Payouts onOrderClick={id => navigate("orders", id)} />}
             {page === "visits" && (role === "admin" || role === "sales") && <Visits role={role} onOpenPipeline={() => navigate("pipeline")} />}
             {page === "quotes" && (role === "admin" || role === "sales") && <Quotes currentUser={currentUser} role={role} onOpenOrder={id => navigate("orders", id)} onCreateOrder={(prefill) => { setPrefillOrder(prefill); navigate("orders", null); }} />}
