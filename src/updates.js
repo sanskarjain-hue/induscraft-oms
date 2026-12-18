@@ -5,6 +5,18 @@
 
 const SALES = [
   {
+    id: "2026-12-18-layout-quotes",
+    date: "18 Dec 2026",
+    title: "Photo cards, Quotes page and WhatsApp reminders",
+    items: [
+      { icon: "ti-photo", title: "Orders with big photos", text: "Home and Orders now show each order as a photo card (you can switch back to the table, and it remembers your choice). Inside an order, every line item has a large photo with the details beside it." },
+      { icon: "ti-file-invoice", title: "Quotes page", text: "Sales > Quotes lists all your quotes. You can now make a quote without creating a lead first, and turn it into an order straight from the list." },
+      { icon: "ti-brand-whatsapp", title: "WhatsApp from a lead", text: "Open a lead and pick a ready message to send the customer on WhatsApp. Leads > Today now has a Needs action list: quotes sent a few days ago with no reply, quotes about to expire, and lost leads worth another try. Leads shows a red count when something is waiting." },
+      { icon: "ti-list-check", title: "Order page shortcuts", text: "A summary strip at the top of an order shows the stage, delivery date, what it is waiting on and the balance. On the Order tracker, Move several items together moves plain items to the next stage in one go. Dispatched and delivered messages open WhatsApp ready to send." },
+      { icon: "ti-printer", title: "Better prints", text: "The customer copy now lists items with photos and measurement drawings so the customer can check sizes, and shows what has been paid. Quotes print with bigger photos." },
+    ],
+  },
+  {
     id: "2026-12-06-clickable",
     date: "6 Dec 2026",
     title: "Tap a number to see what's behind it",
@@ -54,6 +66,17 @@ const SALES = [
 ];
 
 const ADMIN = [
+  {
+    id: "2026-12-18-store-managers",
+    date: "18 Dec 2026",
+    title: "Store managers, new prints and layout",
+    items: [
+      { icon: "ti-building-store", title: "My stores on Home", text: "People who manage a store see a card for it at the top of Home: late orders, items stuck at a step, unpaid balances after dispatch, follow-ups due and big leads (₹2L and up) that have gone quiet, each with a timer such as Late 12d. Below it is today's report with Copy and WhatsApp. Set who manages what in Settings > Users > Edit (Store manager of). Sanskar is set to Pune, Sarthak Bangalore, Mukesh Jodhpur and B2B, and Archana Website." },
+      { icon: "ti-printer", title: "Prints reworked", text: "Vendor purchase orders skip in-stock items and show every photo plus large measurement drawings, with no prices. Packing slips are two per page, QC prints one page per item, and the customer copy has an item table with photos." },
+      { icon: "ti-photo", title: "Photo cards and Quotes page", text: "Home and Orders show photo cards (Cards or Table, your choice is remembered). Sales > Quotes lists every quote, and a quote can be made without a lead. Order pages have a summary strip and a way to move several items to the next stage together." },
+      { icon: "ti-brand-whatsapp", title: "Sales reminders and walk-ins", text: "Salespeople get WhatsApp messages from a lead and a Needs action list for quotes and lost leads. The daily report now has a Walk-ins line." },
+    ],
+  },
   {
     id: "2026-12-11-costing",
     date: "11 Dec 2026",
