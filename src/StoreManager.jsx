@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import * as api from "./api";
+import { useSticky } from "./sticky";
 import { channelLabel, daysOverdue, getOrderAttention, ATTENTION_TYPES, startOfToday, latestDeliveryDate, formatDeliveryDate, orderStage } from "./ui";
 import { followUpState, todayStr, dayDiff } from "./followUp";
 import { buildReportText, copyText } from "./DailyReport";
@@ -229,71 +230,119 @@ function ReportStrip({ store, report, error, onOpenReport }) {
 
 function StoreCard({ store, orders, leads, report, reportError, onOrderClick, onOpenDeal, onOpenReport, now }) {
   const [showAll, setShowAll] = useState(false);
+  const [collapsed, setCollapsed] = useSticky("mystores", "collapsed:" + store, false);
   const rows = sortRows([...orderRows(orders, store), ...leadRows(leads, store, now)]);
   const reds = rows.filter(r => r.tone === "red").length;
   const shown = showAll ? rows : rows.slice(0, SHOW_FIRST);
   return (
     <div style={{ background: "var(--color-background-primary)", border: `0.5px solid ${reds ? "#F09595" : "var(--color-border-tertiary)"}`, borderRadius: 12, overflow: "hidden", display: "flex", flexDirection: "column" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px", gap: 8 }}>
-        <div style={{ fontSize: 14, fontWeight: 600 }}><i className="ti ti-building-store" style={{ marginRight: 6 }} />{channelLabel(store)}</div>
+        <button onClick={() => setCollapsed(c => !c)} aria-expanded={!collapsed} title={collapsed ? "Show this store" : "Hide this store"}
+          style={{ fontSize: 14, fontWeight: 600, border: "none", background: "transparent", cursor: "pointer", fontFamily: "inherit", color: "inherit", padding: 0, display: "flex", alignItems: "center", gap: 6 }}>
+          <i className={`ti ${collapsed ? "ti-chevron-right" : "ti-chevron-down"}`} style={{ fontSize: 14 }} />
+          <i className="ti ti-building-store" />{channelLabel(store)}
+        </button>
         <div style={{ fontSize: 12, color: rows.length ? (reds ? "#791F1F" : "#633806") : "#27500A", fontWeight: 500 }}>
           {rows.length ? `${rows.length} to look at${reds ? ` · ${reds} urgent` : ""}` : "All clear"}
         </div>
       </div>
-      {rows.length === 0 && <div style={{ fontSize: 12, color: "var(--color-text-secondary)", padding: "0 12px 10px" }}>Nothing late, stuck or waiting on a follow-up.</div>}
-      {shown.map(r => <ItemRow key={r.key} row={r} onOrderClick={onOrderClick} onOpenDeal={onOpenDeal} />)}
-      {rows.length > SHOW_FIRST && (
+      {!collapsed && rows.length === 0 && <div style={{ fontSize: 12, color: "var(--color-text-secondary)", padding: "0 12px 10px" }}>Nothing late, stuck or waiting on a follow-up.</div>}
+      {!collapsed && shown.map(r => <ItemRow key={r.key} row={r} onOrderClick={onOrderClick} onOpenDeal={onOpenDeal} />)}
+      {!collapsed && rows.length > SHOW_FIRST && (
         <button onClick={() => setShowAll(s => !s)}
           style={{ fontSize: 12, padding: "7px 12px", border: "none", borderTop: "0.5px solid var(--color-border-tertiary)", background: "transparent", color: "var(--color-text-info)", cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
           {showAll ? "Show fewer" : `Show all ${rows.length}`}
         </button>
       )}
-      <div style={{ marginTop: "auto" }}>
-        <ReportStrip store={store} report={report} error={reportError} onOpenReport={onOpenReport} />
-      </div>
+      {!collapsed && (
+        <div style={{ marginTop: "auto" }}>
+          <ReportStrip store={store} report={report} error={reportError} onOpenReport={onOpenReport} />
+        </div>
+      )}
     </div>
   );
 }
 
 export default function MyStoresPanel({ orders, role, onOrderClick, onOpenDeal, onOpenReport }) {
-  const [data, setData] = useState(null); // { manages, leads }
+  const [data, setData] = useState(null); // { manages, available, leads }
   const [reports, setReports] = useState({});
   const [errors, setErrors] = useState({});
   const [now, setNow] = useState(() => new Date());
+  // The whole panel can be folded away; an admin can also pick which stores to look at. Both are
+  // remembered for this sign-in. Until they pick, the default is the stores they manage.
+  const [open, setOpen] = useSticky("mystores", "open", true);
+  const [picked, setPicked] = useSticky("mystores", "picked", null);
 
   const load = useCallback(async () => {
-    let d;
-    try { d = await api.fetchStoreLeads(); }
-    catch (e) { setData({ manages: [], leads: [], error: (e && e.message) || "Couldn't load" }); return; }
-    setData(d);
-    // Today's report per store, side by side.
-    await Promise.all((d.manages || []).map(async s => {
-      try { const r = await api.fetchDailyReport(s); setReports(p => ({ ...p, [s]: r })); }
+    try { setData(await api.fetchStoreLeads()); }
+    catch (e) { setData({ manages: [], available: [], leads: [] }); }
+  }, []);
+  useEffect(() => { if (role !== "qc") load(); }, [role, load]);
+
+  const available = (data && data.available) || [];
+  const canSwitch = role === "admin" && available.length > 1;
+  const stores = (() => {
+    if (!data) return [];
+    const base = Array.isArray(picked) ? picked.filter(s => available.includes(s)) : (data.manages || []).length ? data.manages : available;
+    return available.filter(s => base.includes(s)); // keep the usual store order
+  })();
+
+  // Today's report for each store on show (loaded once per store, refreshed with the leads).
+  const loadReports = useCallback(async (list, force) => {
+    await Promise.all(list.map(async s => {
+      try { const r = await api.fetchDailyReport(s); setReports(p => ({ ...p, [s]: r })); setErrors(p => ({ ...p, [s]: "" })); }
       catch (e) { setErrors(p => ({ ...p, [s]: (e && e.message) || "Couldn't load" })); }
     }));
   }, []);
+  const key = stores.join("|");
+  useEffect(() => {
+    if (!open) return;
+    const missing = stores.filter(s => !reports[s]);
+    if (missing.length) loadReports(missing);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, open]);
 
-  useEffect(() => { if (role !== "qc") load(); }, [role, load]);
-  // The timers tick: re-render every minute, reload leads and reports every 10 minutes.
+  // The timers tick: re-render every minute, reload everything every 10 minutes.
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 60000);
-    const r = setInterval(() => load(), 600000);
+    const r = setInterval(() => { load(); loadReports(stores); }, 600000);
     return () => { clearInterval(t); clearInterval(r); };
-  }, [load]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [load, loadReports, key]);
 
-  if (role === "qc" || !data || !(data.manages || []).length) return null;
+  if (role === "qc" || !data || !available.length) return null;
+  const toggleStore = s => setPicked(stores.includes(s) ? stores.filter(x => x !== s) : [...stores, s]);
+  const CHIPB = on => ({ fontSize: 12, padding: "4px 11px", borderRadius: 14, cursor: "pointer", fontFamily: "inherit",
+    border: on ? "0.5px solid #185FA5" : "0.5px solid var(--color-border-secondary)",
+    background: on ? "#E6F1FB" : "var(--color-background-primary)", color: on ? "#0C447C" : "var(--color-text-primary)", fontWeight: on ? 500 : 400 });
   return (
     <div style={{ marginBottom: 16 }}>
-      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 8, gap: "2px 8px", flexWrap: "wrap" }}>
-        <div style={{ fontSize: 15, fontWeight: 600 }}>My stores</div>
-        <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>Late orders, stuck items, unpaid balances, follow-ups and quiet leads from {lakh(HIGH_VALUE)}</div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, gap: "6px 10px", flexWrap: "wrap" }}>
+        <button onClick={() => setOpen(o => !o)} aria-expanded={open} title={open ? "Hide My stores" : "Show My stores"}
+          style={{ fontSize: 15, fontWeight: 600, border: "none", background: "transparent", cursor: "pointer", fontFamily: "inherit", color: "inherit", padding: 0, display: "flex", alignItems: "center", gap: 6 }}>
+          <i className={`ti ${open ? "ti-chevron-down" : "ti-chevron-right"}`} style={{ fontSize: 15 }} />My stores
+          {!open && <span style={{ fontSize: 12, fontWeight: 400, color: "var(--color-text-secondary)" }}>· {stores.map(channelLabel).join(", ") || "none picked"}</span>}
+        </button>
+        {open && canSwitch && (
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            {available.map(s => <button key={s} style={CHIPB(stores.includes(s))} onClick={() => toggleStore(s)}>{channelLabel(s)}</button>)}
+            <button style={{ ...CHIPB(false), border: "none", background: "transparent", color: "var(--color-text-info)" }} onClick={() => setPicked(available)}>All</button>
+            {(data.manages || []).length > 0 && <button style={{ ...CHIPB(false), border: "none", background: "transparent", color: "var(--color-text-info)" }} onClick={() => setPicked(null)}>Mine</button>}
+          </div>
+        )}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 12 }}>
-        {data.manages.map(s => (
-          <StoreCard key={s} store={s} orders={orders} leads={data.leads || []} report={reports[s]} reportError={errors[s]}
-            onOrderClick={onOrderClick} onOpenDeal={onOpenDeal} onOpenReport={onOpenReport} now={now} />
-        ))}
-      </div>
+      {open && (
+        <>
+          <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginBottom: 8 }}>Late orders, stuck items, unpaid balances, follow-ups and quiet leads from {lakh(HIGH_VALUE)}</div>
+          {stores.length === 0 && <div style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>Pick a store above.</div>}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 12 }}>
+            {stores.map(s => (
+              <StoreCard key={s} store={s} orders={orders} leads={data.leads || []} report={reports[s]} reportError={errors[s]}
+                onOrderClick={onOrderClick} onOpenDeal={onOpenDeal} onOpenReport={onOpenReport} now={now} />
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
