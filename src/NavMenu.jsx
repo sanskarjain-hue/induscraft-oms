@@ -18,6 +18,7 @@ export const NAV_GROUPS = [
     id: "sales", label: "Sales", icon: "ti-briefcase",
     items: [
       { id: "pipeline", label: "Leads", icon: "ti-chart-dots" },
+      { id: "quotes", label: "Quotes", icon: "ti-file-invoice" },
       { id: "visits", label: "Walk-ins", icon: "ti-walk" },
       { id: "sales", label: "Targets", icon: "ti-target-arrow" },
       { id: "dailyreport", label: "Daily report", icon: "ti-brand-whatsapp" },
@@ -35,7 +36,7 @@ export const NAV_GROUPS = [
 
 // Which pages each role can open. Admin sees everything in NAV_GROUPS.
 const ROLE_PAGES = {
-  sales: ["dashboard", "orders", "pastorders", "pipeline", "visits", "sales", "dailyreport"],
+  sales: ["dashboard", "orders", "pastorders", "pipeline", "quotes", "visits", "sales", "dailyreport"],
   qc: ["dashboard", "orders"],
   accountant: ["dashboard", "orders", "pastorders", "dailyreport"],
 };
@@ -52,13 +53,15 @@ export function pageLabel(id) {
   return null;
 }
 
-function Group({ group, page, open, onOpen, onClose, onNavigate, alignEnd }) {
+// badges: { pageId: count } — a red count beside the page in its menu, and on the group's button.
+function Group({ group, page, open, onOpen, onClose, onNavigate, alignEnd, badges = {} }) {
   const btnRef = useRef(null);
   const listRef = useRef(null);
   const via = useRef(null); // "hover" or "click": a hover-opened menu closes when the mouse leaves
   const leaveTimer = useRef(null);
   const active = group.items.find(i => i.id === page);
   const menuId = `nav-menu-${group.id}`;
+  const groupCount = group.items.reduce((s, i) => s + (Number(badges[i.id]) || 0), 0);
 
   useEffect(() => () => clearTimeout(leaveTimer.current), []);
   useEffect(() => { if (!open) via.current = null; }, [open]);
@@ -102,10 +105,12 @@ function Group({ group, page, open, onOpen, onClose, onNavigate, alignEnd }) {
     <div className={`navg${open ? " is-open" : ""}${active ? " is-active" : ""}`} onPointerEnter={enter} onPointerLeave={leave} onBlur={blur}
       onKeyDown={e => { if (e.key === "Escape" && open) { e.stopPropagation(); onClose(); btnRef.current?.focus(); } }}>
       <button ref={btnRef} type="button" className="navg-btn" onClick={click} onKeyDown={btnKey}
-        aria-expanded={open} aria-controls={menuId} aria-label={active ? `${group.label}: ${active.label}` : group.label}>
+        aria-expanded={open} aria-controls={menuId}
+        aria-label={`${active ? `${group.label}: ${active.label}` : group.label}${groupCount ? `, ${groupCount} to follow up` : ""}`}>
         <i className={`ti ${group.icon} nav-ico`} aria-hidden="true" />
         <span className={`navg-name${group.short ? " has-short" : ""}`}><span className="navg-long">{group.label}</span>{group.short && <span className="navg-short" aria-hidden="true">{group.short}</span>}</span>
         {active && <span className="navg-current"><span className="navg-sep" aria-hidden="true">·</span>{active.label}</span>}
+        {groupCount > 0 && <span className="nav-badge" aria-hidden="true">{groupCount > 99 ? "99+" : groupCount}</span>}
         <i className="ti ti-chevron-down navg-chev" aria-hidden="true" />
       </button>
       <ul id={menuId} ref={listRef} className={`navg-menu${alignEnd ? " end" : ""}`} onKeyDown={listKey} aria-label={group.label}>
@@ -116,6 +121,7 @@ function Group({ group, page, open, onOpen, onClose, onNavigate, alignEnd }) {
               onClick={() => { onClose(); onNavigate(it.id); }}>
               <i className={`ti ${it.icon}`} aria-hidden="true" />
               <span>{it.label}</span>
+              {Number(badges[it.id]) > 0 && <span className="nav-badge" aria-label={`${badges[it.id]} to follow up`}>{badges[it.id] > 99 ? "99+" : badges[it.id]}</span>}
             </button>
           </li>
         ))}
@@ -124,7 +130,7 @@ function Group({ group, page, open, onOpen, onClose, onNavigate, alignEnd }) {
   );
 }
 
-export default function NavMenu({ role, page, onNavigate }) {
+export default function NavMenu({ role, page, onNavigate, badges }) {
   const groups = groupsFor(role);
   const [openId, setOpenId] = useState(null);
   const wrap = useRef(null);
@@ -156,7 +162,7 @@ export default function NavMenu({ role, page, onNavigate }) {
     <div className="app-nav-links navgroups" ref={wrap}>
       {groups.map((g, i) => (
         <Group key={g.id} group={g} page={page} open={openId === g.id} alignEnd={i === groups.length - 1 && groups.length > 2}
-          onOpen={() => setOpenId(g.id)} onClose={() => setOpenId(id => (id === g.id ? null : id))} onNavigate={onNavigate} />
+          onOpen={() => setOpenId(g.id)} onClose={() => setOpenId(id => (id === g.id ? null : id))} onNavigate={onNavigate} badges={badges || {}} />
       ))}
     </div>
   );

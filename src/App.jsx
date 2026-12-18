@@ -3,6 +3,7 @@ import { ROLES } from "./data";
 import * as api from "./api";
 import { OrderSaveQueue, computePatch } from "./orderSync";
 import Dashboard from "./Dashboard";
+import Quotes from "./Quotes";
 import OrdersList from "./OrdersList";
 import OrderDetail from "./OrderDetail";
 import { VendorsSection, AfterSales, Reports } from "./Sections";
@@ -111,9 +112,16 @@ function LoginScreen({ onLogin, serverSlow }) {
   );
 }
 
+function landingPage(user) {
+  if (user?.role !== "sales") return "dashboard";
+  return Array.isArray(user.manages) && user.manages.length ? "dashboard" : "sales";
+}
+
 export default function App() {
-  // Salespeople land on their commission meter; everyone else on the dashboard.
-  const [page, setPage] = useState(() => (api.getStoredUser()?.role === "sales" ? "sales" : "dashboard"));
+  // Salespeople land on their commission meter; everyone else, and a salesperson who manages a
+  // store, on the dashboard (Home), where the "My stores" panel is.
+  const [page, setPage] = useState(() => landingPage(api.getStoredUser()));
+  const [reportChannel, setReportChannel] = useState("all");
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [prefillOrder, setPrefillOrder] = useState(null);
   const [selectedVendorId, setSelectedVendorId] = useState(null);
@@ -173,6 +181,20 @@ export default function App() {
 
   // "Server is waking up" signal from api.js
   useEffect(() => api.onServerSlow(setServerSlow), []);
+
+  // Red count on Leads: follow-up reminders waiting (quotes to chase, lost leads worth a call).
+  // Fetched on login, on every page change, every 5 minutes, and whenever a reminder is answered.
+  const [nudgeCount, setNudgeCount] = useState(0);
+  const nudgeRole = currentUser?.role;
+  useEffect(() => {
+    if (nudgeRole !== "admin" && nudgeRole !== "sales") { setNudgeCount(0); return; }
+    let live = true;
+    const load = () => api.fetchNudges().then(r => { if (live) setNudgeCount(Number(r && r.count) || 0); }).catch(() => {});
+    load();
+    const t = setInterval(load, 5 * 60 * 1000);
+    window.addEventListener("oms:nudges-changed", load);
+    return () => { live = false; clearInterval(t); window.removeEventListener("oms:nudges-changed", load); };
+  }, [nudgeRole, page]);
 
   // Brief "All changes saved" confirmation after pending saves finish
   const prevSaving = useRef(0);
@@ -452,7 +474,7 @@ export default function App() {
     <div style={{ minHeight: "100vh", background: "var(--color-background-tertiary)", fontFamily: "'DM Sans', sans-serif" }}>
       <ConfirmHost />
       {!currentUser ? (
-        <LoginScreen onLogin={user => { setCurrentUser(user); setPage(user?.role === "sales" ? "sales" : "dashboard"); }} serverSlow={serverSlow} />
+        <LoginScreen onLogin={user => { setCurrentUser(user); setPage(landingPage(user)); }} serverSlow={serverSlow} />
       ) : (
         <>
           <nav className="app-nav" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 24px", height: 52, borderBottom: "0.5px solid var(--color-border-tertiary)", background: "var(--color-background-primary)", position: "sticky", top: 0, zIndex: 100 }}>
@@ -460,7 +482,7 @@ export default function App() {
               <div className="app-nav-brand" style={{ fontSize: 15, fontWeight: 600, color: "var(--color-text-primary)", letterSpacing: "-0.3px" }}>
                 <span style={{ color: "#C0392B", fontWeight: 600 }}>Induscraft</span> <span style={{ color: "var(--color-text-secondary)", fontWeight: 400, fontSize: 13 }}>OMS</span>
               </div>
-              <NavMenu role={role} page={page} onNavigate={p => navigate(p)} />
+              <NavMenu role={role} page={page} onNavigate={p => { if (p === "dailyreport") setReportChannel("all"); navigate(p); }} badges={{ pipeline: nudgeCount }} />
             </div>
             <div className="app-nav-right" style={{ display: "flex", alignItems: "center", gap: 10 }}>
               {loading && <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>Loading...</div>}
@@ -561,7 +583,8 @@ export default function App() {
               </>
             ) : (
             <div key={page + (selectedOrderId ? ":detail" : "")} className="page-fade">
-            {page === "dashboard" && <Dashboard orders={allOrders} role={role} onOrderClick={(id) => navigate("orders", id)} />}
+            {page === "dashboard" && <Dashboard orders={allOrders} role={role} onOrderClick={(id) => navigate("orders", id)}
+              onOpenDeal={openDeal} onOpenReport={ch => { setReportChannel(ch || "all"); navigate("dailyreport"); }} />}
             {page === "orders" && !selectedOrderId && (
               <OrdersList orders={allOrders} vendors={allVendors} role={role}
                 onOrderClick={(id) => navigate("orders", id)}
@@ -611,9 +634,10 @@ export default function App() {
             {page === "settings" && role === "admin" && <Settings currentUser={currentUser} />}
             {page === "sales" && (role === "admin" || role === "sales") && <MySales role={role} onOpenPipeline={() => navigate("pipeline")} onOpenLeads={openLeads} onOrderClick={id => navigate("orders", id)} />}
             {page === "overview" && role === "admin" && <Overview onOpenPayouts={() => navigate("payouts")} onOpenPipeline={() => navigate("pipeline")} onOpenLeads={openLeads} onOpenDeal={openDeal} onOrderClick={id => navigate("orders", id)} />}
-            {page === "dailyreport" && (role === "admin" || role === "sales" || role === "accountant") && <DailyReport onOrderClick={id => navigate("orders", id)} />}
+            {page === "dailyreport" && (role === "admin" || role === "sales" || role === "accountant") && <DailyReport key={reportChannel} initialChannel={reportChannel} onOrderClick={id => navigate("orders", id)} />}
             {page === "payouts" && role === "admin" && <Payouts onOrderClick={id => navigate("orders", id)} />}
             {page === "visits" && (role === "admin" || role === "sales") && <Visits role={role} onOpenPipeline={() => navigate("pipeline")} />}
+            {page === "quotes" && (role === "admin" || role === "sales") && <Quotes currentUser={currentUser} role={role} onOpenOrder={id => navigate("orders", id)} onCreateOrder={(prefill) => { setPrefillOrder(prefill); navigate("orders", null); }} />}
             {page === "pipeline" && (role === "admin" || role === "sales") && <Pipeline currentUser={currentUser} role={role} onOpenSales={() => navigate("sales")} onCreateOrder={(prefill) => { setPrefillOrder(prefill); navigate("orders", null); }} />}
             </div>
             )}

@@ -48,6 +48,8 @@ export function buildReportText(r) {
   if (r.enquiries.count === 0) lines.push("None today");
   r.enquiries.list.forEach((d, i) => lines.push(`${i + 1}. ${enquiryLine(d, multi)}`));
 
+  if (r.walkIns) lines.push("", ...walkInLines(r));
+
   lines.push("", `*Payments received: ${inr(r.payments.total)}*`);
   if (r.payments.count === 0) lines.push("None today");
   r.payments.list.forEach((p, i) => lines.push(`${i + 1}. ${p.orderId} · ${p.customerName} · ${inr(p.amount)}${p.mode ? ` (${p.mode})` : ""}`));
@@ -59,7 +61,19 @@ export function buildReportText(r) {
   return lines.join("\n");
 }
 
-async function copyText(text) {
+// "*Walk-ins: 6*" then "4 gave a phone number · 2 added to leads", and one line per store when the
+// report covers several. Only showroom walk-ins (Walk-ins page) count.
+const walkInSummary = w => `${w.withPhone} gave a phone number · ${w.toLeads} added to leads`;
+export function walkInLines(r) {
+  const w = r.walkIns;
+  const lines = [`*Walk-ins: ${w.count}*`];
+  if (w.count === 0) { lines.push("None today"); return lines; }
+  lines.push(walkInSummary(w));
+  if (r.channels.length > 1) for (const c of w.byChannel || []) lines.push(`${c.channel}: ${c.count} · ${walkInSummary(c)}`);
+  return lines;
+}
+
+export async function copyText(text) {
   try {
     if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
   } catch (e) { /* fall through to the old way */ }
@@ -90,8 +104,8 @@ const Row = ({ left, right }) => (
 );
 const Empty = () => <div style={{ fontSize: 12, ...MUTED }}>None today</div>;
 
-export default function DailyReport({ onOrderClick }) {
-  const [channel, setChannel] = useState("all");
+export default function DailyReport({ onOrderClick, initialChannel = "all" }) {
+  const [channel, setChannel] = useState(initialChannel || "all");
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -121,7 +135,7 @@ export default function DailyReport({ onOrderClick }) {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
         <div>
           <div style={{ fontSize: 18, fontWeight: 500 }}>Daily report</div>
-          <div style={{ fontSize: 12, ...MUTED }}>Today so far (IST): new enquiries, payments logged and orders booked.</div>
+          <div style={{ fontSize: 12, ...MUTED }}>Today so far (IST): new enquiries, walk-ins, payments logged and orders booked.</div>
         </div>
         <button style={BTN} onClick={() => load(channel)} disabled={loading}>
           <i className="ti ti-refresh" style={{ fontSize: 14 }} /> {loading ? "Loading…" : "Refresh"}
@@ -150,6 +164,19 @@ export default function DailyReport({ onOrderClick }) {
                   right={<span style={{ fontWeight: 400, ...MUTED }}>{[multi && !d.number ? d.channel : "", d.source].filter(Boolean).join(" · ")}</span>} />
               ))}
             </Section>
+            {report.walkIns && (
+              <Section title="Walk-ins" figure={report.walkIns.count}>
+                {report.walkIns.count === 0 ? <Empty /> : (
+                  <>
+                    <Row left="Gave a phone number" right={`${report.walkIns.withPhone} of ${report.walkIns.count}`} />
+                    <Row left="Added to leads" right={`${report.walkIns.toLeads} of ${report.walkIns.count}`} />
+                    {multi && (report.walkIns.byChannel || []).map(c => (
+                      <Row key={c.channel} left={<span style={MUTED}>{c.channel}</span>} right={<span style={{ fontWeight: 400, ...MUTED }}>{c.count} · {c.withPhone} phone · {c.toLeads} leads</span>} />
+                    ))}
+                  </>
+                )}
+              </Section>
+            )}
             <Section title={`Payments received (${report.payments.count})`} figure={inr(report.payments.total)}>
               {report.payments.count === 0 ? <Empty /> : report.payments.list.map((p, i) => (
                 <Row key={p.orderId + i} right={inr(p.amount)} left={<>

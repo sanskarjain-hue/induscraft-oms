@@ -1,8 +1,9 @@
 import { useState } from "react";
 import PrintView from "./PrintView";
 import CostApproval from "./CostApproval";
+import { orderCosting, useGstRate } from "./costing";
 import LocalExpensesPanel, { localExpenseTotal } from "./LocalExpenses";
-import { Badge, channelVariant, stageVariant, Btn, Card, SectionTitle, StatCard, formatCurrency, TimerPill, confirmAsync, channelLabel, TagSelect, canonicalTag } from "./ui";
+import { Badge, channelVariant, stageVariant, Btn, Card, SectionTitle, StatCard, formatCurrency, TimerPill, confirmAsync, channelLabel, TagSelect, canonicalTag, orderStage, latestDeliveryDate, formatDeliveryDate, daysOverdue, delayStatus, getOrderAttention } from "./ui";
 import { STAGES, IN_STOCK_START_STAGE } from "./data";
 import { useUploads, PendingTiles } from "./useUploads";
 import { suggestVendorForItem } from "./vendorSuggest";
@@ -727,6 +728,72 @@ function ItemPriceEditor({ order, item, canEdit, onUpdate }) {
   );
 }
 
+// ── LINE ITEM PHOTOS ─────────────────────────────────────
+// Saved files are { url } (Cloudinary) or, on older orders, { data } (base64).
+function fileSrc(f) {
+  return (f && (f.url || f.data)) || "";
+}
+
+// A picture (shown as a photo) vs another file such as a PDF (shown as a file tile).
+// Files saved without a type are judged by their data/URL so older uploads still show.
+function isImageFile(f) {
+  if (!f) return false;
+  if (f.type) return f.type.startsWith("image/");
+  const src = fileSrc(f);
+  return src.startsWith("data:image/") || /\.(jpe?g|png|webp|gif|avif|heic)(\?|#|$)/i.test(src);
+}
+
+// Opens a saved file full size in a new tab (base64 files go through a blob URL).
+function openFile(src) {
+  if (!src) return;
+  if (src.startsWith("http")) {
+    window.open(src, "_blank");
+  } else {
+    fetch(src).then(r => r.blob()).then(blob => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.target = "_blank";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
+}
+
+const sectionLabel = { fontSize: 10, color: "var(--color-text-secondary)", textTransform: "uppercase", letterSpacing: "0.4px" };
+
+// One saved photo/file tile; fills its grid cell at the given aspect ratio.
+function FileTile({ img, aspect, selected, onClick, onRemove }) {
+  const src = fileSrc(img);
+  const isImage = isImageFile(img) && src;
+  return (
+    <div style={{ position: "relative", width: "100%", aspectRatio: aspect }}>
+      <div onClick={onClick} title={img.name || ""}
+        style={{ width: "100%", height: "100%", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", overflow: "hidden", cursor: "pointer", outline: selected ? "2px solid var(--color-text-primary)" : "none", outlineOffset: 1 }}>
+        {isImage ? (
+          <img src={src} alt={img.name || ""} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+        ) : (
+          <div style={{ width: "100%", height: "100%", background: "var(--color-background-secondary)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
+            <i className="ti ti-file" style={{ fontSize: 22, color: "var(--color-text-secondary)" }} />
+            <div style={{ fontSize: 9, color: "var(--color-text-secondary)", textAlign: "center", padding: "0 6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{img.name}</div>
+          </div>
+        )}
+      </div>
+      {img.uploading && (
+        <div style={{ position: "absolute", inset: 0, borderRadius: 8, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ fontSize: 9, color: "white", fontWeight: 500 }}>Uploading</div>
+        </div>
+      )}
+      {onRemove && (
+        <button onClick={onRemove} title="Remove image"
+          style={{ position: "absolute", top: -6, right: -6, width: 18, height: 18, borderRadius: "50%", background: "#C0392B", border: "none", cursor: "pointer", color: "white", fontSize: 10, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <i className="ti ti-x" />
+        </button>
+      )}
+    </div>
+  );
+}
+
 function LineItemsTab({ order, role, vendors, orders, onUpdate, onVendorCreated }) {
   // Salespeople (and admins) can update product images for an item at any time,
   // independent of which stage it's in. This logs an edit-log entry so it's clear
@@ -750,6 +817,8 @@ function LineItemsTab({ order, role, vendors, orders, onUpdate, onVendorCreated 
     }));
   });
   const pendingFor = (key, field) => uploads.pending.filter(p => p.scope === `${key}|${field}`);
+  // Which product photo is shown large, per item (item key -> index in item.images).
+  const [heroPick, setHeroPick] = useState({});
 
   function removeItemImage(key, field, imgIdx) {
     onUpdate(o => ({
@@ -774,206 +843,154 @@ function LineItemsTab({ order, role, vendors, orders, onUpdate, onVendorCreated 
     <div>
       {order.items.map(item => {
         const key = itemKey(item);
+        const images = item.images || [];
+        const pendingImages = pendingFor(key, "images");
+        // Items with product photos get the gallery column; items without keep one column.
+        const hasGallery = images.length > 0 || pendingImages.length > 0;
+        // Main photo: the picked one if it is still there and is a picture, else the first picture.
+        const pictureIdxs = images.map((img, i) => (isImageFile(img) && fileSrc(img)) ? i : -1).filter(i => i >= 0);
+        const picked = heroPick[key];
+        const heroIdx = pictureIdxs.includes(picked) ? picked : (pictureIdxs.length > 0 ? pictureIdxs[0] : -1);
+        const hero = heroIdx >= 0 ? images[heroIdx] : null;
+        const uploadImagesBtn = canEditImages && (
+          <label style={{ fontSize: 11, padding: "3px 9px", borderRadius: 6, border: "0.5px solid var(--color-border-secondary)", color: "var(--color-text-secondary)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 }}>
+            <i className="ti ti-upload" style={{ fontSize: 11 }} /> Update images
+            <input type="file" accept="image/*" multiple style={{ display: "none" }} onChange={e => { handleFileSelect(key, "images", e.target.files); e.target.value = ""; }} />
+          </label>
+        );
+        const imagesLabel = (
+          <div style={sectionLabel}>Product images {images.length > 0 ? `(${images.length})` : ""}</div>
+        );
         return (
         <div key={key} style={{ border: "0.5px solid var(--color-border-tertiary)", borderRadius: 12, marginBottom: 14, overflow: "hidden" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", background: "var(--color-background-secondary)", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
-            <div style={{ width: 44, height: 44, borderRadius: 8, background: "var(--color-background-tertiary)", border: "0.5px solid var(--color-border-tertiary)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 }}>
-              {item.images && item.images.length > 0 && (item.images[0].url || item.images[0].data) ? (
-                <img src={item.images[0].url || item.images[0].data} alt={item.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-              ) : (
-                <i className="ti ti-armchair" style={{ fontSize: 20, color: "var(--color-text-secondary)" }} />
-              )}
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 14, fontWeight: 500 }}>{item.name}</div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 15, fontWeight: 500 }}>{item.name}</div>
               <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>{item.productId} &middot; Qty: {item.qty}</div>
             </div>
             <ItemPriceEditor order={order} item={item} canEdit={canEditPrice} onUpdate={onUpdate} />
           </div>
-          <div style={{ padding: "14px 16px" }}>
-            {/* Specs */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12, marginBottom: 14 }}>
-              {[["Wood", item.wood], ["Wood colour", item.woodColour], ["Fabric code", item.fabricCode || "—"]].map(([l, v]) => (
-                <div key={l}>
-                  <div style={{ fontSize: 10, color: "var(--color-text-secondary)", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: 3 }}>{l}</div>
-                  <div style={{ fontSize: 13, fontWeight: v === "—" ? 400 : 500, color: v === "—" ? "var(--color-text-secondary)" : "var(--color-text-primary)" }}>{v}</div>
-                </div>
-              ))}
-            </div>
-
-            {/* Images — viewable always, editable any time by admin/sales (not gated by stage) */}
-            <div style={{ borderTop: "0.5px solid var(--color-border-tertiary)", paddingTop: 10, marginBottom: 10 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                <div style={{ fontSize: 10, color: "var(--color-text-secondary)", textTransform: "uppercase", letterSpacing: "0.4px" }}>
-                  Product images {item.images && item.images.length > 0 ? `(${item.images.length})` : ""}
-                </div>
-                {canEditImages && (
-                  <label style={{ fontSize: 11, padding: "3px 9px", borderRadius: 6, border: "0.5px solid var(--color-border-secondary)", color: "var(--color-text-secondary)", cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}>
-                    <i className="ti ti-upload" style={{ fontSize: 11 }} /> Update images
-                    <input type="file" accept="image/*" multiple style={{ display: "none" }} onChange={e => { handleFileSelect(key, "images", e.target.files); e.target.value = ""; }} />
-                  </label>
-                )}
-              </div>
-              {(item.images && item.images.length > 0) || pendingFor(key, "images").length > 0 ? (
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {(item.images || []).map((img, i) => {
-                    const isImage = img.type && img.type.startsWith("image/");
-                    const src = img.url || img.data;
-                    return (
-                      <div key={i} style={{ position: "relative", width: 72, height: 72 }}>
-                        <div style={{ width: 72, height: 72, borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", overflow: "hidden", cursor: "pointer" }}
-                          onClick={() => {
-                            if (!src) return;
-                            if (src.startsWith("http")) {
-                              window.open(src, "_blank");
-                            } else {
-                              fetch(src).then(r => r.blob()).then(blob => {
-                                const url = URL.createObjectURL(blob);
-                                const a = document.createElement("a");
-                                a.href = url;
-                                a.target = "_blank";
-                                a.click();
-                                setTimeout(() => URL.revokeObjectURL(url), 1000);
-                              });
-                            }
-                          }}>
-                          {isImage && src ? (
-                            <img src={src} alt={img.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                          ) : (
-                            <div style={{ width: "100%", height: "100%", background: "var(--color-background-secondary)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
-                              <i className="ti ti-file" style={{ fontSize: 20, color: "var(--color-text-secondary)" }} />
-                              <div style={{ fontSize: 8, color: "var(--color-text-secondary)", textAlign: "center", padding: "0 4px" }}>{img.name}</div>
-                            </div>
-                          )}
-                        </div>
-                        {img.uploading && (
-                          <div style={{ position: "absolute", inset: 0, borderRadius: 8, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                            <div style={{ fontSize: 9, color: "white", fontWeight: 500 }}>Uploading</div>
-                          </div>
-                        )}
-                        {canEditImages && (
-                          <button onClick={() => removeItemImage(key, "images", i)} title="Remove image"
-                            style={{ position: "absolute", top: -6, right: -6, width: 18, height: 18, borderRadius: "50%", background: "#C0392B", border: "none", cursor: "pointer", color: "white", fontSize: 10, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                            <i className="ti ti-x" />
-                          </button>
-                        )}
+          <div style={{ padding: "16px 16px 14px" }}>
+            <div className={hasGallery ? "li-body" : undefined} style={{ marginBottom: 14 }}>
+              {/* Gallery — big main photo + all product photos as thumbnails.
+                  Viewable always, editable any time (not gated by stage). */}
+              {hasGallery && (
+                <div>
+                  {hero && (
+                    <div className="li-hero" onClick={() => openFile(fileSrc(hero))} title="Open full size">
+                      <img src={fileSrc(hero)} alt={hero.name || item.name} />
+                      {hero.uploading && (
+                        <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, color: "white", fontWeight: 500 }}>Uploading</div>
+                      )}
+                      <div style={{ position: "absolute", right: 8, bottom: 8, background: "rgba(0,0,0,0.55)", color: "white", fontSize: 11, padding: "3px 8px", borderRadius: 6 }}>
+                        {pictureIdxs.length > 1 ? `${pictureIdxs.indexOf(heroIdx) + 1} / ${pictureIdxs.length} \u00b7 ` : ""}tap to enlarge
                       </div>
-                    );
-                  })}
-                  <PendingTiles items={pendingFor(key, "images")} onRetry={uploads.retry} onDismiss={uploads.dismiss} />
-                </div>
-              ) : (
-                <div style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>No images uploaded yet.</div>
-              )}
-            </div>
-
-            {/* Measurement photos — previously only visible in the Print view (set once
-                at order creation, no way to view/edit afterward). Now shown and editable
-                here too, using the same Cloudinary-backed upload flow as product images. */}
-            <div style={{ borderTop: "0.5px solid var(--color-border-tertiary)", paddingTop: 10, marginBottom: 10 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                <div style={{ fontSize: 10, color: "var(--color-text-secondary)", textTransform: "uppercase", letterSpacing: "0.4px" }}>
-                  Measurement photos {item.measurementPhotos && item.measurementPhotos.length > 0 ? `(${item.measurementPhotos.length})` : ""}
-                </div>
-                {canEditImages && (
-                  <label style={{ fontSize: 11, padding: "3px 9px", borderRadius: 6, border: "0.5px solid var(--color-border-secondary)", color: "var(--color-text-secondary)", cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}>
-                    <i className="ti ti-upload" style={{ fontSize: 11 }} /> Update measurements
-                    <input type="file" accept="image/*,.pdf" multiple style={{ display: "none" }} onChange={e => { handleFileSelect(key, "measurementPhotos", e.target.files); e.target.value = ""; }} />
-                  </label>
-                )}
-              </div>
-              {(item.measurementPhotos && item.measurementPhotos.length > 0) || pendingFor(key, "measurementPhotos").length > 0 ? (
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {(item.measurementPhotos || []).map((img, i) => {
-                    const isImage = img.type && img.type.startsWith("image/");
-                    const src = img.url || img.data;
-                    return (
-                      <div key={i} style={{ position: "relative", width: 72, height: 72 }}>
-                        <div style={{ width: 72, height: 72, borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", overflow: "hidden", cursor: "pointer" }}
-                          onClick={() => {
-                            if (!src) return;
-                            if (src.startsWith("http")) {
-                              window.open(src, "_blank");
-                            } else {
-                              fetch(src).then(r => r.blob()).then(blob => {
-                                const url = URL.createObjectURL(blob);
-                                const a = document.createElement("a");
-                                a.href = url;
-                                a.target = "_blank";
-                                a.click();
-                                setTimeout(() => URL.revokeObjectURL(url), 1000);
-                              });
-                            }
-                          }}>
-                          {isImage && src ? (
-                            <img src={src} alt={img.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                          ) : (
-                            <div style={{ width: "100%", height: "100%", background: "var(--color-background-secondary)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
-                              <i className="ti ti-file" style={{ fontSize: 20, color: "var(--color-text-secondary)" }} />
-                              <div style={{ fontSize: 8, color: "var(--color-text-secondary)", textAlign: "center", padding: "0 4px" }}>{img.name}</div>
-                            </div>
-                          )}
-                        </div>
-                        {img.uploading && (
-                          <div style={{ position: "absolute", inset: 0, borderRadius: 8, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                            <div style={{ fontSize: 9, color: "white", fontWeight: 500 }}>Uploading</div>
-                          </div>
-                        )}
-                        {canEditImages && (
-                          <button onClick={() => removeItemImage(key, "measurementPhotos", i)} title="Remove image"
-                            style={{ position: "absolute", top: -6, right: -6, width: 18, height: 18, borderRadius: "50%", background: "#C0392B", border: "none", cursor: "pointer", color: "white", fontSize: 10, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                            <i className="ti ti-x" />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                  <PendingTiles items={pendingFor(key, "measurementPhotos")} onRetry={uploads.retry} onDismiss={uploads.dismiss} />
-                </div>
-              ) : (
-                <div style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>No measurement drawings uploaded yet.</div>
-              )}
-            </div>
-
-            {/* Hardware */}
-            {item.hardware && item.hardware.length > 0 && (
-              <div style={{ borderTop: "0.5px solid var(--color-border-tertiary)", paddingTop: 10, marginBottom: 10 }}>
-                <div style={{ fontSize: 10, color: "var(--color-text-secondary)", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: 8 }}>Hardware references</div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {item.hardware.map(h => (
-                    <div key={h} style={{ width: 52, height: 52, borderRadius: 8, background: "var(--color-background-tertiary)", border: "0.5px solid var(--color-border-secondary)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, cursor: "pointer" }}>
-                      <i className="ti ti-photo" style={{ fontSize: 16, color: "var(--color-text-secondary)" }} />
-                      <div style={{ fontSize: 9, color: "var(--color-text-secondary)", textAlign: "center", lineHeight: 1.2 }}>{h}</div>
                     </div>
-                  ))}
+                  )}
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", margin: hero ? "10px 0 8px" : "0 0 8px" }}>
+                    {imagesLabel}
+                    {uploadImagesBtn}
+                  </div>
+                  <div className="li-thumbs">
+                    {images.map((img, i) => (
+                      <FileTile key={i} img={img} aspect="1" selected={i === heroIdx && pictureIdxs.length > 1}
+                        onClick={() => (isImageFile(img) && fileSrc(img)) ? setHeroPick(p => ({ ...p, [key]: i })) : openFile(fileSrc(img))}
+                        onRemove={canEditImages ? () => removeItemImage(key, "images", i) : null} />
+                    ))}
+                    <PendingTiles items={pendingImages} onRetry={uploads.retry} onDismiss={uploads.dismiss} aspect="1" />
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {item.remarks && (
-              <div style={{ borderTop: "0.5px solid var(--color-border-tertiary)", paddingTop: 10, marginBottom: 10 }}>
-                <div style={{ fontSize: 10, color: "var(--color-text-secondary)", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: 4 }}>Remarks</div>
-                <div style={{ fontSize: 12 }}>{item.remarks}</div>
-              </div>
-            )}
+              <div style={{ minWidth: 0 }}>
+                {/* Specs */}
+                <div style={{ ...sectionLabel, marginBottom: 2 }}>Specs</div>
+                {[["Wood", item.wood], ["Wood colour", item.woodColour], ["Fabric code", item.fabricCode]].map(([l, v]) => (
+                  <div key={l} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 0", borderBottom: "0.5px solid var(--color-border-tertiary)", fontSize: 13 }}>
+                    <span style={{ color: "var(--color-text-secondary)" }}>{l}</span>
+                    <span style={{ fontWeight: v ? 500 : 400, color: v ? "var(--color-text-primary)" : "var(--color-text-secondary)", textAlign: "right" }}>{v || "\u2014"}</span>
+                  </div>
+                ))}
 
-            {/* Vendor assignment — Admin only */}
-            {role === "admin" && !item.inStock && (
-              <VendorAssign
-                item={item}
-                order={order}
-                vendors={vendors}
-                orders={orders}
-                onUpdate={onUpdate}
-                onVendorCreated={onVendorCreated}
-              />
-            )}
-            {item.inStock && (
-              <div style={{ borderTop: "0.5px solid var(--color-border-tertiary)", paddingTop: 12, marginBottom: 12, fontSize: 12, color: "var(--color-text-secondary)" }}>
-                <i className="ti ti-box" style={{ marginRight: 6 }} />In stock &mdash; no vendor needed, starts at QC
-              </div>
-            )}
+                {/* No photos yet: a small images section here instead of an empty gallery */}
+                {!hasGallery && (
+                  <div style={{ marginTop: 16 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                      {imagesLabel}
+                      {uploadImagesBtn}
+                    </div>
+                    <div style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>No images uploaded yet.</div>
+                  </div>
+                )}
 
+                {/* Measurement photos — shown and editable here, same upload flow as product images. */}
+                <div style={{ marginTop: 16 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8 }}>
+                    <div style={sectionLabel}>
+                      Measurement photos {item.measurementPhotos && item.measurementPhotos.length > 0 ? `(${item.measurementPhotos.length})` : ""}
+                    </div>
+                    {canEditImages && (
+                      <label style={{ fontSize: 11, padding: "3px 9px", borderRadius: 6, border: "0.5px solid var(--color-border-secondary)", color: "var(--color-text-secondary)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}>
+                        <i className="ti ti-upload" style={{ fontSize: 11 }} /> Update measurements
+                        <input type="file" accept="image/*,.pdf" multiple style={{ display: "none" }} onChange={e => { handleFileSelect(key, "measurementPhotos", e.target.files); e.target.value = ""; }} />
+                      </label>
+                    )}
+                  </div>
+                  {(item.measurementPhotos && item.measurementPhotos.length > 0) || pendingFor(key, "measurementPhotos").length > 0 ? (
+                    <div className="li-meas">
+                      {(item.measurementPhotos || []).map((img, i) => (
+                        <FileTile key={i} img={img} aspect="4 / 3" onClick={() => openFile(fileSrc(img))}
+                          onRemove={canEditImages ? () => removeItemImage(key, "measurementPhotos", i) : null} />
+                      ))}
+                      <PendingTiles items={pendingFor(key, "measurementPhotos")} onRetry={uploads.retry} onDismiss={uploads.dismiss} aspect="4 / 3" />
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>No measurement drawings uploaded yet.</div>
+                  )}
+                </div>
+
+                {/* Hardware */}
+                {item.hardware && item.hardware.length > 0 && (
+                  <div style={{ marginTop: 16 }}>
+                    <div style={{ ...sectionLabel, marginBottom: 8 }}>Hardware references</div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {item.hardware.map(h => (
+                        <div key={h} style={{ width: 64, height: 64, borderRadius: 8, background: "var(--color-background-tertiary)", border: "0.5px solid var(--color-border-secondary)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, cursor: "pointer" }}>
+                          <i className="ti ti-photo" style={{ fontSize: 16, color: "var(--color-text-secondary)" }} />
+                          <div style={{ fontSize: 9, color: "var(--color-text-secondary)", textAlign: "center", lineHeight: 1.2 }}>{h}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {item.remarks && (
+                  <div style={{ marginTop: 16 }}>
+                    <div style={{ ...sectionLabel, marginBottom: 4 }}>Remarks</div>
+                    <div style={{ fontSize: 13, whiteSpace: "pre-wrap" }}>{item.remarks}</div>
+                  </div>
+                )}
+
+                {/* Vendor assignment — Admin only */}
+                {role === "admin" && !item.inStock && (
+                  <div style={{ marginTop: 16 }}>
+                    <VendorAssign
+                      item={item}
+                      order={order}
+                      vendors={vendors}
+                      orders={orders}
+                      onUpdate={onUpdate}
+                      onVendorCreated={onVendorCreated}
+                    />
+                  </div>
+                )}
+                {item.inStock && (
+                  <div style={{ marginTop: 16, fontSize: 12, color: "var(--color-text-secondary)" }}>
+                    <i className="ti ti-box" style={{ marginRight: 6 }} />In stock &mdash; no vendor needed, starts at QC
+                  </div>
+                )}
+              </div>
+            </div>
             {/* Production status mini tracker */}
             <div style={{ borderTop: "0.5px solid var(--color-border-tertiary)", paddingTop: 12 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
@@ -1032,25 +1049,52 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
   // current stage, SLA timers have been silently non-functional for every stage
   // past stage 0 on every order. Adding the push here fixes that as part of this
   // change, since backward stage-editing depends on stageHistory being accurate too.
+  function advancedCopy(i, extraProps = {}) {
+    const next = Math.min(i.stageIndex + 1, 8);
+    let fp = { ...i.finishingProgress };
+    if (i.stageIndex === 3) fp = Object.fromEntries(Object.keys(fp).map(k => [k, "done"]));
+    return {
+      ...i,
+      stageIndex: next,
+      finishingProgress: fp,
+      stageHistory: [...(i.stageHistory || []), { stageIndex: next, enteredAt: new Date().toISOString() }],
+      ...extraProps,
+    };
+  }
+
   function advanceItem(itemId, extraProps = {}, editLogField = "Stage advanced") {
     const updated = {
       ...order,
-      items: order.items.map(i => {
-        if (itemKey(i) !== itemId) return i;
-        const next = Math.min(i.stageIndex + 1, 8);
-        let fp = { ...i.finishingProgress };
-        if (i.stageIndex === 3) fp = Object.fromEntries(Object.keys(fp).map(k => [k, "done"]));
-        return {
-          ...i,
-          stageIndex: next,
-          finishingProgress: fp,
-          stageHistory: [...(i.stageHistory || []), { stageIndex: next, enteredAt: new Date().toISOString() }],
-          ...extraProps,
-        };
-      }),
+      items: order.items.map(i => itemKey(i) !== itemId ? i : advancedCopy(i, extraProps)),
       _editLogField: editLogField,
     };
     onUpdate(updated);
+  }
+
+  // An item can be moved on together with others only where its own card shows a plain
+  // "Mark complete" / "Proceed to finishing" button: never past QC (needs pass/fail), never
+  // from "Raw ready" before the raw photos are approved, never "Delivered to warehouse".
+  function canBulkAdvance(item) {
+    if (!(canAdvance(item.stageIndex) && item.stageIndex < 8)) return false;
+    const name = STAGES[item.stageIndex];
+    if (name === "QC" || name === "Delivered to warehouse") return false;
+    if (name === "Raw ready" && !item.rawPhotosApproved) return false;
+    return true;
+  }
+  const bulkItems = order.items.filter(canBulkAdvance);
+  const [bulkPicked, setBulkPicked] = useState({}); // item key -> true
+  const bulkKeys = bulkItems.map(itemKey).filter(k => bulkPicked[k]);
+
+  // One save for all ticked items; each is checked again against the latest order.
+  function advanceSelected() {
+    const keys = new Set(bulkKeys);
+    if (keys.size === 0) return;
+    onUpdate(o => ({
+      ...o,
+      items: o.items.map(i => keys.has(itemKey(i)) && canBulkAdvance(i) ? advancedCopy(i) : i),
+      _editLogField: `Stage advanced (${keys.size} items)`,
+    }));
+    setBulkPicked({});
   }
 
   // Per-stage data that should be cleared when an item's stage is moved backward
@@ -1158,11 +1202,64 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
         </div>
       )}
 
+      {/* One-tap WhatsApp updates to the customer (opens WhatsApp with the text ready; nothing is sent by the app) */}
+      {isResponsibleSalesperson(order) && (() => {
+        const name = (order.customer && order.customer.name) || "";
+        const phone = order.customer && order.customer.phone;
+        const items = order.items || [];
+        const dispatched = items.filter(i => i.stageIndex >= 6 && i.stageIndex < 8);
+        const allDelivered = items.length > 0 && items.every(i => i.stageIndex >= 8);
+        const list = arr => arr.map(i => i.name || "item").join(", ");
+        const msgs = [];
+        if (allDelivered) msgs.push({ key: "del", label: "Thank customer for the delivery", text: `Dear ${name}, your Induscraft order ${order.id} has been delivered. Thank you for choosing Induscraft! We'd love to hear how you like it. — Induscraft` });
+        else if (dispatched.length > 0) msgs.push({ key: "dis", label: `Tell customer: ${dispatched.length === items.length ? "order" : `${dispatched.length} of ${items.length} items`} dispatched`, text: `Dear ${name}, good news! ${dispatched.length === items.length ? `Your Induscraft order ${order.id} has` : `From your Induscraft order ${order.id}, ${list(dispatched)} ${dispatched.length > 1 ? "have" : "has"}`} been dispatched. We'll be in touch to arrange delivery. — Induscraft` });
+        const links = msgs.map(m => ({ ...m, href: waLink(phone, m.text) })).filter(m => m.href);
+        if (!links.length) return null;
+        return (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 14 }}>
+            {links.map(m => (
+              <a key={m.key} href={m.href} target="_blank" rel="noreferrer" title={m.text}
+                style={{ fontSize: 12, padding: "6px 12px", borderRadius: 8, border: "0.5px solid #25A244", background: "#EFFAF1", color: "#1B6E31", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 5, fontWeight: 500 }}>
+                <i className="ti ti-brand-whatsapp" style={{ fontSize: 14 }} /> {m.label}
+              </a>
+            ))}
+          </div>
+        );
+      })()}
+
+      {bulkItems.length >= 2 && (
+        <div style={{ border: "0.5px solid #97C459", background: "#F4F9EC", borderRadius: 12, padding: "12px 16px", marginBottom: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "#27500A" }}>Move several items together</div>
+            <button onClick={() => setBulkPicked(bulkKeys.length === bulkItems.length ? {} : Object.fromEntries(bulkItems.map(i => [itemKey(i), true])))}
+              style={{ fontSize: 11, padding: "3px 9px", borderRadius: 6, border: "0.5px solid #97C459", background: "white", color: "#27500A", cursor: "pointer", fontFamily: "inherit" }}>
+              {bulkKeys.length === bulkItems.length ? "Untick all" : "Tick all"}
+            </button>
+            <div style={{ flex: 1 }} />
+            <button onClick={advanceSelected} disabled={bulkKeys.length === 0}
+              style={{ fontSize: 12, padding: "6px 14px", borderRadius: 8, border: "none", background: bulkKeys.length ? "#639922" : "#B9CFA0", color: "white", cursor: bulkKeys.length ? "pointer" : "default", fontFamily: "inherit", fontWeight: 500, display: "flex", alignItems: "center", gap: 5 }}>
+              <i className="ti ti-arrow-right" style={{ fontSize: 13 }} /> Move {bulkKeys.length || ""} to next stage
+            </button>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            {bulkItems.map(i => (
+              <label key={itemKey(i)} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer" }}>
+                <input type="checkbox" checked={!!bulkPicked[itemKey(i)]} onChange={e => setBulkPicked(p => ({ ...p, [itemKey(i)]: e.target.checked }))} />
+                <span style={{ fontWeight: 500 }}>{i.name || "Item"}</span>
+                <span style={{ color: "var(--color-text-secondary)" }}>{STAGES[i.stageIndex]} {"\u2192"} {STAGES[Math.min(i.stageIndex + 1, 8)]}</span>
+              </label>
+            ))}
+          </div>
+          <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginTop: 8 }}>
+            Only items that can move with one click are listed. QC, raw-photo approval and warehouse delivery are still done on each item below.
+          </div>
+        </div>
+      )}
+
       {order.items.map(item => {
         const vendor = vendors.find(v => v.id === item.vendorId);
         const isDelayed = item.originalDelivery !== item.currentDelivery;
-        const whatsappMsg = encodeURIComponent(`Dear ${order.customer.name}, your order ${order.id} has been slightly delayed. New expected delivery: ${item.currentDelivery}. We apologise for the inconvenience. — Induscraft`);
-        const whatsappUrl = `https://wa.me/${order.customer.phone.replace(/\D/g, "")}?text=${whatsappMsg}`;
+        const whatsappUrl = waLink(order.customer && order.customer.phone, `Dear ${order.customer.name}, your order ${order.id} has been slightly delayed. New expected delivery: ${item.currentDelivery}. We apologise for the inconvenience. — Induscraft`);
         const userCanAdvance = canAdvance(item.stageIndex) && item.stageIndex < 8;
         // Same permission as the forward-advance buttons, but without the "< 8" cap —
         // stage can be corrected even from the terminal stage (e.g. accidentally
@@ -1211,7 +1308,7 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
               <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 16px", background: "#FAEEDA", borderBottom: "0.5px solid #EF9F27" }}>
                 <i className="ti ti-alert-triangle" style={{ fontSize: 16, color: "#854F0B" }} />
                 <div style={{ fontSize: 12, color: "#633806", flex: 1 }}>Delayed — original {item.originalDelivery}, now expected {item.currentDelivery}</div>
-                {canMessage && (
+                {canMessage && whatsappUrl && (
                   <a href={whatsappUrl} target="_blank" rel="noreferrer" style={{ fontSize: 11, padding: "4px 10px", borderRadius: 7, border: "0.5px solid #BA7517", background: "white", color: "#854F0B", cursor: "pointer", textDecoration: "none", display: "flex", alignItems: "center", gap: 4 }}>
                     <i className="ti ti-brand-whatsapp" style={{ fontSize: 13 }} /> Message customer
                   </a>
@@ -1450,6 +1547,10 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
 
 function VendorsTab({ order, vendors, role, onVendorClick }) {
   const totalVendorCost = order.items.reduce((s, i) => s + (i.vendorCost || 0), 0);
+  // Same margin as the admin Costs tab (costing.js): order value without GST, less vendor and
+  // polishing costs per item, whole-order costs and local expenses.
+  const gstRate = useGstRate(role === "admin" || role === "accountant");
+  const costing = orderCosting(order, gstRate);
   // In-stock items have no vendor, so they are left out of vendor assignments and PO exports.
   const vendorItems = order.items.filter(i => !i.inStock);
   const stockItems = order.items.filter(i => i.inStock);
@@ -1525,7 +1626,7 @@ function VendorsTab({ order, vendors, role, onVendorClick }) {
             <StatCard label="Total vendor cost" value={formatCurrency(totalVendorCost)} />
             <StatCard label="Local expenses" value={formatCurrency(localExpenseTotal(order))} />
             <StatCard label="Order value" value={formatCurrency(order.value)} />
-            <StatCard label="Gross margin" value={formatCurrency(order.value - totalVendorCost - localExpenseTotal(order))} valueColor="#27500A" sub={`${Math.round(((order.value - totalVendorCost - localExpenseTotal(order)) / order.value) * 100) || 0}%`} />
+            <StatCard label="Margin" value={formatCurrency(costing.margin)} valueColor={costing.margin < 0 ? "#791F1F" : "#27500A"} sub={`${costing.marginPct.toFixed(1)}% of value without GST (${costing.gstRate}%), after all costs`} />
           </div>
           {role === "accountant" && (order.localExpenses || []).length > 0 && (
             <div style={{ marginBottom: 16 }}>
@@ -1919,6 +2020,64 @@ function DeleteOrderModal({ order, onConfirm, onClose }) {
   );
 }
 
+// wa.me needs the country code: a plain 10-digit Indian mobile gets 91 in front.
+function waLink(phone, text) {
+  let d = String(phone || "").replace(/\D/g, "");
+  if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
+  if (d.length === 10) d = "91" + d;
+  return d ? `https://wa.me/${d}?text=${encodeURIComponent(text)}` : null;
+}
+
+// ── SUMMARY STRIP ─────────────────────────────────────────
+// The few things people open an order for, above the tabs: stage, delivery, what it is
+// waiting on, and (for roles that see payments) the balance. Read-only; each box opens its tab.
+function OrderSummaryStrip({ order, canSeePayments, onOpenTab }) {
+  const items = order.items || [];
+  const stage = orderStage(order);
+  const ahead = items.filter(i => i.stageIndex > stage).length;
+  const latest = latestDeliveryDate(order);
+  const late = daysOverdue(order);
+  const ds = delayStatus(order);
+  const attention = getOrderAttention(order);
+  const hasValue = typeof order.value === "number";
+  const balance = hasValue ? order.value - amountReceived(order) : null;
+  const box = (label, body, tab) => (
+    <div className="od-sum-box" role="button" tabIndex={0} onClick={() => onOpenTab(tab)}
+      onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenTab(tab); } }}>
+      <div style={{ fontSize: 10, color: "var(--color-text-secondary)", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: 5 }}>{label}</div>
+      {body}
+    </div>
+  );
+  return (
+    <div className={`od-summary${canSeePayments && hasValue ? "" : " od-summary-3"}`}>
+      {box(ahead > 0 ? "Stage (slowest item)" : "Stage", <>
+        <Badge variant={stageVariant(stage)}>{STAGES[stage]}</Badge>
+        {ahead > 0 && <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginTop: 4 }}>{ahead} of {items.length} items further along</div>}
+      </>, "Order tracker")}
+      {box("Delivery", <>
+        <div style={{ fontSize: 14, fontWeight: 500 }}>{latest ? formatDeliveryDate(latest) : "Not set"}</div>
+        <div style={{ fontSize: 11, marginTop: 3, color: late > 0 ? "#C0392B" : ds === "delayed" ? "#854F0B" : "#3B6D11" }}>
+          {stage >= 8 ? "Delivered" : late > 0 ? `Overdue \u00b7 ${late}d late` : ds === "delayed" ? "Delayed (rescheduled)" : "On track"}
+        </div>
+      </>, "Order tracker")}
+      {box("Waiting on", attention.length === 0
+        ? <div style={{ fontSize: 13, color: "var(--color-text-secondary)" }}>Nothing right now</div>
+        : <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            {attention.map(a => (
+              <span key={a.type} title={`Waiting on: ${a.who}\n${(a.itemNames || []).join(", ")}`}
+                style={{ fontSize: 11, padding: "2px 8px", borderRadius: 6, background: "#FAEEDA", color: "#633806", fontWeight: 500 }}>
+                {a.label}{a.count > 1 ? ` \u00d7${a.count}` : ""}
+              </span>
+            ))}
+          </div>, "Order tracker")}
+      {canSeePayments && hasValue && box("Balance due", <>
+        <div style={{ fontSize: 14, fontWeight: 600, color: balance > 0 ? "var(--color-text-primary)" : "#27500A" }}>{balance > 0 ? formatCurrency(balance) : "Paid in full"}</div>
+        <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginTop: 3 }}>of {formatCurrency(order.value)}</div>
+      </>, "Payments")}
+    </div>
+  );
+}
+
 export default function OrderDetail({ order, role, vendors, orders, onBack, onUpdate, onDelete, onVendorClick, currentUser, onVendorCreated, onServerOrder }) {
   const [tab, setTab] = useState("Order info");
   const [showPrint, setShowPrint] = useState(false);
@@ -1980,6 +2139,7 @@ export default function OrderDetail({ order, role, vendors, orders, onBack, onUp
       {showDeleteConfirm && (
         <DeleteOrderModal order={order} onConfirm={handleDeleteConfirmed} onClose={() => setShowDeleteConfirm(false)} />
       )}
+      <OrderSummaryStrip order={order} canSeePayments={canSeePayments} onOpenTab={t => { if (tabs.includes(t)) setTab(t); }} />
       <div style={{ background: "var(--color-background-primary)", borderRadius: "12px 12px 0 0", border: "0.5px solid var(--color-border-tertiary)", borderBottom: "none" }}>
         <TabBar tabs={tabs} active={tab} onSelect={setTab} />
       </div>

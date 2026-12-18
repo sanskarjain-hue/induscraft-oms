@@ -342,9 +342,23 @@ export async function saveCompany(companies) {
   return apiFetch("/settings/company", { method: "PUT", body: JSON.stringify({ companies }) });
 }
 
+// Internal costing settings (GST rate used to take GST out of order value for margins). Admin/accountant.
+export async function fetchCostingSettings() {
+  return apiFetch("/settings/costing"); // { costing: { gstRate }, defaults: { gstRate } }
+}
+
+export async function saveCostingSettings(costing) {
+  return apiFetch("/settings/costing", { method: "PUT", body: JSON.stringify({ costing }) });
+}
+
 // ── QUOTATIONS (each belongs to a lead in the pipeline) ───
 export async function fetchQuotes(dealId) {
   return apiFetch(`/quotes?dealId=${encodeURIComponent(dealId)}`);
+}
+
+// Every quote this user may see (admin: all; sales: their own), newest first.
+export async function fetchAllQuotes() {
+  return apiFetch("/quotes");
 }
 
 export async function createQuote(data) {
@@ -456,6 +470,33 @@ export async function deleteDeal(id) {
   return apiFetch(`/deals/${id}`, { method: "DELETE" });
 }
 
+// ── FOLLOW-UP REMINDERS ("Needs action" on Leads > Today, red count on Leads) ──
+// { quotes: [...], revive: [...], count }. Salespeople get only their own; the server decides.
+export async function fetchNudges() {
+  return apiFetch("/deals/nudges");
+}
+
+// Answer a lost-lead reminder: action is "reopen" (back to Warm), "later" (still not ready) or
+// "dismiss" (not interested, no more reminders). Returns the updated deal.
+export async function answerRevival(id, action) {
+  return apiFetch(`/deals/${id}/revival`, { method: "POST", body: JSON.stringify({ action }) });
+}
+
+// Notes on the lead that a WhatsApp message was sent from the app (template id only, not the text).
+export async function logDealWhatsApp(id, template) {
+  return apiFetch(`/deals/${id}/whatsapp`, { method: "POST", body: JSON.stringify({ template }) });
+}
+
+// "Followed up" on a quote reminder: restarts its no-reply clock.
+export async function markQuoteFollowedUp(id) {
+  return apiFetch(`/quotes/${id}/followed-up`, { method: "POST", body: JSON.stringify({}) });
+}
+
+// Tells the top bar to refresh the red count on Leads (after any reminder is handled).
+export function nudgesChanged() {
+  try { window.dispatchEvent(new Event("oms:nudges-changed")); } catch (e) { /* no window */ }
+}
+
 // ── COMMISSION ───────────────────────────────────────────
 // month is "YYYY-MM"; leave it out for the current month. Salespeople get only their own numbers;
 // the server decides, so nothing here can widen that.
@@ -483,6 +524,11 @@ export async function fetchOverviewDetail(month, metric, key = "") {
 // ── DAILY REPORT ─────────────────────────────────────────
 // Today's (IST) enquiries, payments and booked orders for one store channel, or "all" of this
 // person's stores. A sales user only gets their own stores; the reply lists them as allowedChannels.
+// Store managers: open leads of the stores this user manages (Home "My stores" panel).
+export async function fetchStoreLeads() {
+  return apiFetch("/stores/leads");
+}
+
 export async function fetchDailyReport(channel = "all") {
   return apiFetch(`/reports/daily?channel=${encodeURIComponent(channel)}`);
 }

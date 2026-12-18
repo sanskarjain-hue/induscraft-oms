@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import * as api from "./api";
+import { setCachedGstRate } from "./costing";
 
 const ROLES = [
   { value: "admin", label: "Admin" },
@@ -35,11 +36,33 @@ function StoresPicker({ value, onChange }) {
   );
 }
 
+// Store manager: the stores this person looks after (any role except QC). Their Home shows a
+// "My stores" panel with each store's critical items and today's report. For a sales user these
+// stores are also opened up to them.
+const MANAGE_OPTIONS = [["Bangalore", "Bangalore"], ["Pune", "Pune"], ["Jodhpur", "Jodhpur"], ["Website", "Website"], ["Wholesale", "B2B"]];
+const manageLabel = s => (MANAGE_OPTIONS.find(o => o[0] === s) || [s, s])[1];
+function ManagesPicker({ value, onChange }) {
+  const picked = value || [];
+  const toggle = s => onChange(picked.includes(s) ? picked.filter(x => x !== s) : [...picked, s]);
+  return (
+    <div>
+      <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginBottom: 4 }}>Store manager of (shows these stores' critical items and daily report on their Home)</div>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+        {MANAGE_OPTIONS.map(([s, label]) => (
+          <label key={s} style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
+            <input type="checkbox" checked={picked.includes(s)} onChange={() => toggle(s)} /> {label}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function UserRow({ user, currentUserId, onUpdate, onDelete }) {
   const [editing, setEditing] = useState(false);
   const [changingPw, setChangingPw] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [form, setForm] = useState({ name: user.name, username: user.username, role: user.role, stores: user.stores || [] });
+  const [form, setForm] = useState({ name: user.name, username: user.username, role: user.role, stores: user.stores || [], manages: user.manages || [] });
   const [pw, setPw] = useState({ newPw: "", confirm: "" });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
@@ -93,6 +116,11 @@ function UserRow({ user, currentUserId, onUpdate, onDelete }) {
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: 13, fontWeight: 500 }}>{user.name}</div>
           <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>@{user.username}</div>
+          {(user.manages || []).length > 0 && (
+            <div style={{ fontSize: 11, color: "#085041", marginTop: 2 }}>
+              <i className="ti ti-building-store" style={{ fontSize: 11, marginRight: 3 }} />Manages {user.manages.map(manageLabel).join(", ")}
+            </div>
+          )}
         </div>
         <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 7, background: rc.bg, color: rc.fg, fontWeight: 500 }}>
           {ROLES.find(r => r.value === user.role)?.label || user.role}
@@ -138,6 +166,11 @@ function UserRow({ user, currentUserId, onUpdate, onDelete }) {
               <StoresPicker value={form.stores} onChange={stores => setForm(f => ({ ...f, stores }))} />
             </div>
           )}
+          {form.role !== "qc" && (
+            <div style={{ width: "100%" }}>
+              <ManagesPicker value={form.manages} onChange={manages => setForm(f => ({ ...f, manages }))} />
+            </div>
+          )}
           <button onClick={saveEdit} disabled={saving} style={{ fontSize: 12, padding: "7px 16px", borderRadius: 8, border: "none", background: "#C0392B", color: "white", cursor: "pointer", fontFamily: "inherit", fontWeight: 500 }}>
             {saving ? "Saving..." : "Save"}
           </button>
@@ -177,7 +210,7 @@ function UserRow({ user, currentUserId, onUpdate, onDelete }) {
 
 function AddUserForm({ onAdd }) {
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", username: "", password: "", role: "sales", stores: [] });
+  const [form, setForm] = useState({ name: "", username: "", password: "", role: "sales", stores: [], manages: [] });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
 
@@ -187,7 +220,7 @@ function AddUserForm({ onAdd }) {
     try {
       const user = await api.createUser(form);
       onAdd(user);
-      setForm({ name: "", username: "", password: "", role: "sales", stores: [] });
+      setForm({ name: "", username: "", password: "", role: "sales", stores: [], manages: [] });
       setOpen(false);
     } catch (e) { setErr(e.message); }
     finally { setSaving(false); }
@@ -227,6 +260,11 @@ function AddUserForm({ onAdd }) {
           {form.role === "sales" && (
             <div style={{ marginBottom: 10 }}>
               <StoresPicker value={form.stores} onChange={stores => setForm(f => ({ ...f, stores }))} />
+            </div>
+          )}
+          {form.role !== "qc" && (
+            <div style={{ marginBottom: 10 }}>
+              <ManagesPicker value={form.manages} onChange={manages => setForm(f => ({ ...f, manages }))} />
             </div>
           )}
           {err && <div style={{ fontSize: 12, color: "#C0392B", marginBottom: 8 }}>{err}</div>}
@@ -537,6 +575,70 @@ function CommissionRules() {
   );
 }
 
+// Internal costing: the GST rate taken out of order value before the margin (Costs tab). Admin only.
+function CostingSettings() {
+  const [rate, setRate] = useState(null);
+  const [defaults, setDefaults] = useState(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState({ ok: "", err: "" });
+
+  useEffect(() => {
+    api.fetchCostingSettings()
+      .then(r => { setRate(String(r.costing.gstRate)); setDefaults(r.defaults); })
+      .catch(e => setLoadErr(e.message || "Could not load costing settings"));
+  }, []);
+
+  async function save() {
+    setSaving(true); setMsg({ ok: "", err: "" });
+    try {
+      const r = await api.saveCostingSettings({ gstRate: rate.trim() === "" ? "" : Number(rate) });
+      setRate(String(r.costing.gstRate));
+      setCachedGstRate(r.costing.gstRate);
+      setMsg({ ok: "Saved. Every order's margin uses it, including past orders.", err: "" });
+      setTimeout(() => setMsg(m => ({ ...m, ok: "" })), 4000);
+    } catch (e) { setMsg({ ok: "", err: e.message || "Could not save" }); }
+    finally { setSaving(false); }
+  }
+
+  const INPUT = { width: "100%", fontSize: 12, padding: "7px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-secondary)", color: "var(--color-text-primary)", fontFamily: "inherit", boxSizing: "border-box" };
+
+  return (
+    <div style={{ marginTop: 28 }}>
+      <div style={{ fontSize: 16, fontWeight: 500, marginBottom: 4 }}>Costing</div>
+      <div style={{ fontSize: 13, color: "var(--color-text-secondary)", marginBottom: 14 }}>
+        Order values include GST. Margins on the Costs tab are worked out after taking this GST out of the order value.
+      </div>
+      {loadErr && <div style={{ fontSize: 12, color: "#C0392B", marginBottom: 8 }}>{loadErr}</div>}
+      {rate === null ? (
+        !loadErr && <div style={{ fontSize: 13, color: "var(--color-text-secondary)" }}>Loading...</div>
+      ) : (
+        <div style={{ border: "0.5px solid var(--color-border-tertiary)", borderRadius: 12, padding: 16, background: "var(--color-background-primary)" }}>
+          <div style={{ maxWidth: 200 }}>
+            <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginBottom: 4 }}>GST rate on sales (%)</div>
+            <input aria-label="GST rate on sales" inputMode="decimal" value={rate} onChange={e => { setRate(e.target.value); setMsg({ ok: "", err: "" }); }} style={INPUT} />
+          </div>
+          <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginTop: 8 }}>
+            Example at 18%: an order of ₹1,18,000 has ₹18,000 GST, so the margin is worked out on ₹1,00,000.
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end", marginTop: 14 }}>
+            {msg.err && <span role="alert" style={{ fontSize: 12, color: "#C0392B" }}>{msg.err}</span>}
+            {msg.ok && <span style={{ fontSize: 12, color: "#27500A" }}>{msg.ok}</span>}
+            {defaults && (
+              <button onClick={() => { setRate(String(defaults.gstRate)); setMsg({ ok: "", err: "" }); }} style={{ fontSize: 12, padding: "7px 14px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "transparent", color: "var(--color-text-secondary)", cursor: "pointer", fontFamily: "inherit" }}>
+                Reset to {defaults.gstRate}%
+              </button>
+            )}
+            <button onClick={save} disabled={saving} style={{ fontSize: 12, padding: "7px 18px", borderRadius: 8, border: "none", background: "#C0392B", color: "white", cursor: "pointer", fontFamily: "inherit", fontWeight: 500, opacity: saving ? 0.7 : 1 }}>
+              {saving ? "Saving..." : "Save"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Settings({ currentUser }) {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -590,6 +692,7 @@ export default function Settings({ currentUser }) {
       {currentUser?.role === "admin" && <CompanyDetails />}
       {currentUser?.role === "admin" && <PaymentAccounts />}
       {currentUser?.role === "admin" && <CommissionRules />}
+      {currentUser?.role === "admin" && <CostingSettings />}
 
       <div style={{ marginTop: 24, padding: "14px 16px", background: "var(--color-background-secondary)", borderRadius: 10, fontSize: 12, color: "var(--color-text-secondary)", border: "0.5px solid var(--color-border-tertiary)" }}>
         <i className="ti ti-info-circle" style={{ marginRight: 6, fontSize: 13 }} />

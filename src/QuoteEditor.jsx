@@ -4,9 +4,10 @@ import * as api from "./api";
 import QuotePrint from "./QuotePrint";
 import { lineAmount, quoteTotals, convertQuote, orderPrefillFromQuote, inr } from "./quoteMath";
 
-// Quotations live inside a lead (Pipeline deal window):
+// Quotations live inside a lead (Pipeline deal window) and on their own Quotes page (Quotes.jsx):
 //   QuotesSection     — the lead's quotes: new / edit / print / duplicate / convert / delete
-//   QuoteEditor       — full-screen, spreadsheet-style editor (type into cells, add / delete rows)
+//   QuoteEditor       — full-screen, spreadsheet-style editor (type into cells, add / delete rows).
+//                       `deal` is null for a quote made on the Quotes page without a lead.
 //   ConvertQuoteModal — pick items, change quantities, add an extra discount, then open New Order
 
 const CHANNELS = ["Bangalore", "Pune", "Jodhpur", "Website", "Wholesale"];
@@ -125,11 +126,11 @@ export function QuotesSection({ deal, role, quotes, error, reload, onDealChanged
 }
 
 // ── EDITOR ────────────────────────────────────────────────
-function fromQuote(q, deal) {
+function fromQuote(q, deal, defaultChannel) {
   if (q) {
     return {
       customer: { name: "", phone: "", email: "", address: "", ...(q.customer || {}) },
-      channel: q.channel || deal.channel || "Jodhpur",
+      channel: q.channel || (deal && deal.channel) || "Jodhpur",
       date: q.date || "",
       validDays: q.validDays ?? 15,
       items: (q.items && q.items.length ? q.items : [blankRow()]).map(it => ({ ...blankRow(), ...it, _k: newKey() })),
@@ -143,8 +144,10 @@ function fromQuote(q, deal) {
     };
   }
   return {
-    customer: { name: deal.customerName || "", phone: deal.customerPhone || "", email: deal.customerEmail || "", address: "" },
-    channel: CHANNELS.includes(deal.channel) ? deal.channel : "Jodhpur",
+    customer: deal
+      ? { name: deal.customerName || "", phone: deal.customerPhone || "", email: deal.customerEmail || "", address: "" }
+      : { name: "", phone: "", email: "", address: "" },
+    channel: deal && CHANNELS.includes(deal.channel) ? deal.channel : CHANNELS.includes(defaultChannel) ? defaultChannel : "Jodhpur",
     date: new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10),
     validDays: null, // filled from Company details
     items: [blankRow(), blankRow(), blankRow()],
@@ -187,8 +190,10 @@ function toPayload(f) {
 
 const COLS = ["name", "wood", "size", "notes", "qty", "rate", "discountPct"];
 
-export function QuoteEditor({ deal, quote, onClose, onSaved }) {
-  const [form, setForm] = useState(() => fromQuote(quote, deal));
+// salespeople: names an admin can pick from for a new quote without a lead (omit for others).
+export function QuoteEditor({ deal, quote, onClose, onSaved, defaultChannel, salespeople }) {
+  const [form, setForm] = useState(() => fromQuote(quote, deal, defaultChannel));
+  const [salesperson, setSalesperson] = useState("");
   const [saved, setSaved] = useState(quote); // last saved version (null for a new quote)
   const [dirty, setDirty] = useState(!quote);
   const [saving, setSaving] = useState(false);
@@ -294,7 +299,8 @@ export function QuoteEditor({ deal, quote, onClose, onSaved }) {
     if (!payload.items.length) { setErr("Add at least one item."); return null; }
     setSaving(true); setErr("");
     try {
-      const result = saved ? await api.updateQuote(saved._id, payload) : await api.createQuote({ ...payload, dealId: deal._id });
+      const result = saved ? await api.updateQuote(saved._id, payload)
+        : await api.createQuote({ ...payload, ...(deal ? { dealId: deal._id } : {}), ...(salesperson ? { salesperson } : {}) });
       setSaved(result);
       setForm(f => ({ ...f, status: result.status }));
       setDirty(false);
@@ -328,7 +334,14 @@ export function QuoteEditor({ deal, quote, onClose, onSaved }) {
       {/* Top bar */}
       <div style={{ padding: "12px 20px", borderBottom: "0.5px solid var(--color-border-tertiary)", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <div style={{ fontSize: 16, fontWeight: 600 }}>{saved ? `Quotation ${saved.number}` : "New quotation"}</div>
-        <span style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>for {deal.customerName}</span>
+        {(deal ? deal.customerName : form.customer.name) && <span style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>for {deal ? deal.customerName : form.customer.name}</span>}
+        {!saved && !deal && salespeople && salespeople.length > 0 && (
+          <select value={salesperson} onChange={e => setSalesperson(e.target.value)} aria-label="Salesperson"
+            style={{ ...INPUT, width: "auto", padding: "5px 8px", fontSize: 12 }}>
+            <option value="">Salesperson: me</option>
+            {salespeople.map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+        )}
         {accepted ? <StatusPill status="Accepted" /> : (
           <select value={form.status} onChange={e => set({ status: e.target.value })} style={{ ...INPUT, width: "auto", padding: "5px 8px", fontSize: 12 }}>
             {STATUSES.filter(s => s !== "Accepted").map(s => <option key={s}>{s}</option>)}
@@ -524,7 +537,7 @@ export function ConvertQuoteModal({ quote, deal, onCancel, onContinue }) {
         <div style={{ padding: "12px 22px", borderTop: "0.5px solid var(--color-border-tertiary)", display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <button onClick={onCancel} style={BTN}>Cancel</button>
           <button onClick={go} disabled={busy || conv.items.length === 0} style={{ ...BTN, border: "none", background: "#27500A", color: "white", fontWeight: 500, opacity: busy || conv.items.length === 0 ? 0.6 : 1 }}>
-            {busy ? "Opening…" : "Mark Won & open order form"}
+            {busy ? "Opening…" : (deal || quote.dealId) ? "Mark Won & open order form" : "Open order form"}
           </button>
         </div>
       </div>

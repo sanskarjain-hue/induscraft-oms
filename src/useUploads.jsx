@@ -75,13 +75,17 @@ export function useUploads(onUploaded) {
 }
 
 // Tiles for uploads that are still in progress or failed.
-export function PendingTiles({ items, onRetry, onDismiss, size = 72 }) {
+// With `aspect` (e.g. "1" or "4 / 3") the tiles fill their grid cell at that shape
+// instead of using the fixed `size`.
+export function PendingTiles({ items, onRetry, onDismiss, size = 72, aspect }) {
   if (!items || items.length === 0) return null;
+  const box = aspect ? { width: "100%", aspectRatio: aspect } : { width: size, height: size };
+  const inner = aspect ? { width: "100%", height: "100%" } : { width: size, height: size };
   return (
     <>
       {items.map(p => (
-        <div key={p.tempId} style={{ position: "relative", width: size, height: size }} title={p.error || ""}>
-          <div style={{ width: size, height: size, borderRadius: 8, border: `0.5px solid ${p.status === "failed" ? "#F09595" : "var(--color-border-secondary)"}`, overflow: "hidden", background: "var(--color-background-secondary)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div key={p.tempId} style={{ position: "relative", ...box }} title={p.error || ""}>
+          <div style={{ ...inner, borderRadius: 8, border: `0.5px solid ${p.status === "failed" ? "#F09595" : "var(--color-border-secondary)"}`, overflow: "hidden", background: "var(--color-background-secondary)", display: "flex", alignItems: "center", justifyContent: "center" }}>
             {p.previewUrl
               ? <img src={p.previewUrl} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
               : <i className="ti ti-file" style={{ fontSize: 20, color: "var(--color-text-secondary)" }} />}
