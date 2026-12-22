@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { channelsFor, STAGES, IN_STOCK_START_STAGE } from "./data";
 import { fetchNextOrderId, lookupCustomer, uploadFile, fetchUsers, acceptQuote, updateDeal } from "./api";
 import { formatCurrency, channelLabel, TagSelect, canonicalTag } from "./ui";
+import { looksLikeSize } from "./polish";
 
 const CHANNEL_PREFIXES = {
   Bangalore: "BL", Pune: "PU", Jodhpur: "JD", Website: "WB", Wholesale: "WS"
@@ -210,10 +211,17 @@ function ShopifyLoader({ idx, item, updateItem, fetchShopifyProduct }) {
     const variantLabel = variant.title !== "Default Title" ? ` — ${variant.title}` : "";
     const fullName = `${r.product.title}${variantLabel}`;
 
-    // Extract wood colour from option1 (usually Color/Finish)
-    const colourVal = variant.option1 || "";
-    const knownFinishes = ["Honey", "Dark", "Rosewood", "Espresso", "Natural"];
-    const woodColour = knownFinishes.find(f => colourVal.toLowerCase().includes(f.toLowerCase())) || colourVal;
+    // Polish: the option named Colour/Finish/Polish, else any option naming a known finish.
+    // Never the size (option1 is the size on some products, e.g. "Queen / Honey-Teak").
+    const optionValues = [variant.option1, variant.option2, variant.option3].map(v => String(v || "").trim());
+    const productOptions = r.product.options || [];
+    const colourOption = productOptions.find(o => /colou?r|finish|polish|shade/i.test((o && o.name) || ""));
+    let colourVal = colourOption ? (optionValues[(colourOption.position || productOptions.indexOf(colourOption) + 1) - 1] || "") : "";
+    const knownFinishes = [["Honey", "Honey"], ["Dark", "Dark Teak"], ["Rosewood", "Rosewood"], ["Espresso", "Espresso Brown"], ["Natural", "Natural"]];
+    const matchFinish = v => (knownFinishes.find(([word]) => v.toLowerCase().includes(word.toLowerCase())) || [])[1];
+    if (!colourVal) colourVal = optionValues.find(v => v && matchFinish(v)) || "";
+    if (looksLikeSize(colourVal)) colourVal = "";
+    const woodColour = matchFinish(colourVal) || colourVal;
 
     updateItem(idx, "name", fullName);
     updateItem(idx, "wood", r.wood);
