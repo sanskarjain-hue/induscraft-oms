@@ -1329,13 +1329,13 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
                       {i < STAGES.length - 1 && <div style={{ width: 2, flex: 1, minHeight: 16, background: isDone ? "#639922" : "var(--color-border-tertiary)", margin: "3px 0" }} />}
                     </div>
                     <div style={{ flex: 1, paddingBottom: 16 }}>
-                      <div style={{ fontSize: 13, fontWeight: 500, color: isDone ? "#3B6D11" : isActive ? "#854F0B" : "var(--color-text-secondary)", marginBottom: 4, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <div style={{ fontSize: 13, fontWeight: 500, color: isDone ? "#3B6D11" : isActive ? "#854F0B" : "var(--color-text-secondary)", marginBottom: 4, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
                         <span>{stageName}</span>
-                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                           {isActive && <TimerPill item={item} orderDate={order.date} />}
                           {isActive && userCanAdvance && stageName !== "QC" && stageName !== "Raw ready" && stageName !== "Delivered to warehouse" && (
-                            <button onClick={() => advanceItem(itemKey(item))} style={{ fontSize: 11, padding: "4px 12px", borderRadius: 7, border: "none", background: "#639922", color: "white", cursor: "pointer", fontFamily: "inherit", fontWeight: 500, display: "flex", alignItems: "center", gap: 4 }}>
-                              <i className="ti ti-arrow-right" style={{ fontSize: 12 }} /> Mark complete
+                            <button onClick={() => advanceItem(itemKey(item))} style={{ fontSize: 11, padding: "4px 12px", borderRadius: 7, border: "none", background: "#639922", color: "white", cursor: "pointer", fontFamily: "inherit", fontWeight: 500, whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: 4 }}>
+                              <i className="ti ti-arrow-right" style={{ fontSize: 12 }} /> {stageName === "Dispatched" ? "Mark delivered to warehouse" : "Mark complete"}
                             </button>
                           )}
                           {isActive && userCanAdvance && stageName === "Raw ready" && item.rawPhotosApproved && (
