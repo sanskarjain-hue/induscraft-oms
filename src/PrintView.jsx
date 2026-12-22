@@ -198,9 +198,56 @@ function SpecStrip({ item, last }) {
   );
 }
 
-function Remarks({ text }) {
+function Remarks({ text, twoColumns }) {
   if (!text || !String(text).trim()) return null;
+  if (twoColumns) {
+    return (
+      <div className="pv-rem">
+        <b>Remarks:</b>
+        <div className="pv-rem2">{String(text).split("\n").map((line, i) => <div key={i}>{line || "\u00a0"}</div>)}</div>
+      </div>
+    );
+  }
   return <div className="pv-rem"><b>Remarks:</b> <span style={{ whiteSpace: "pre-wrap" }}>{text}</span></div>;
+}
+
+// A list of short lines (sizes, specs) reads fine in two columns and takes half the height.
+function remarksInTwoColumns(text) {
+  if (!text || !String(text).trim()) return false;
+  const lines = String(text).split("\n").filter(l => l.trim());
+  return lines.length >= 6 && lines.every(l => l.length <= 55);
+}
+
+// Vendor PO page plan (mm). The main photo takes the room the rest of the page leaves, so the
+// page is filled without spilling; measurement drawings come right after the photos on the same
+// page when one fits (at least 70mm tall), otherwise they start the next page.
+function vendorLayout({ remarks, twoColRemarks, photoCount, fileCount, measCount, nameLength }) {
+  let free = 277 - 20 - 17 - 18 - 6 - 18 - 8 - 6;            // header, vendor strip, specs, label, signature, footer, safety
+  free -= nameLength > 60 ? 19 : 12;                          // item name, one or two lines
+  if (remarks && String(remarks).trim()) {
+    const lines = String(remarks).split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / (twoColRemarks ? 44 : 100))), 0);
+    free -= 9 + Math.ceil(twoColRemarks ? lines / 2 : lines) * 5.6;
+  }
+  free -= fileCount * 7;
+  const thumbs = Math.max(0, photoCount - 1);
+  const thumbsBeside = thumbs > 0 && thumbs <= 4;
+  if (thumbs > 4) free -= Math.ceil(thumbs / 3) * 45.5;
+  const clamp = (v, lo, hi) => Math.round(Math.max(lo, Math.min(hi, v)));
+
+  let mainH = clamp(free, 70, 135);
+  let firstMeasH = 0;
+  let measOnNextPage = false;
+  if (measCount > 0) {
+    const roomForDrawing = free - 75 - 10;                     // keep the main photo at least 75mm
+    if (photoCount === 0 && free - 10 >= 70) firstMeasH = clamp(free - 10, 70, 112);
+    else if (roomForDrawing >= 70) {
+      firstMeasH = clamp(roomForDrawing, 70, 112);
+      mainH = clamp(free - 10 - firstMeasH, 75, 135);
+    } else measOnNextPage = true;
+  }
+  if (photoCount === 0) mainH = 0;
+  const thumbH = thumbsBeside ? clamp((mainH - (thumbs - 1) * 1.5) / thumbs, 25, 60) : 0;
+  return { mainH, thumbsBeside, thumbH, firstMeasH, measOnNextPage };
 }
 
 // Order number in a large box (top right of the vendor and QC sheets), with lines under it.
@@ -218,10 +265,11 @@ function OrderNoBox({ id, children }) {
 // remarks can still run onto a second page (nothing is cut or shrunk below readable size).
 function remarkLines(text) {
   if (!text || !String(text).trim()) return 0;
+  if (remarksInTwoColumns(text)) return Math.ceil(String(text).split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 44)), 0) / 2);
   return String(text).split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 90)), 0);
 }
 function qcMainPhotoHeight({ remarks, restCount, measCount, hasOthers, nameLength }) {
-  let free = 215;                                             // photo column on an A4 page
+  let free = 205;                                             // photo column on an A4 page
   if (nameLength > 55) free -= 9;                             // item name on two lines
   const lines = remarkLines(remarks);
   if (lines) free -= 9 + lines * 5.6;
@@ -307,11 +355,13 @@ const PRINT_STYLE = `
   .pv-ordsub { font-size: 11.5px; color: #333; margin-top: 3px; line-height: 1.45; }
 
   /* QC sheet: larger specs, remarks and checklist (read on the workshop floor) */
-  .qc-sheet .pv-strip > div { padding: 6px 9px; font-size: 14px; }
-  .qc-sheet .pv-strip b { font-size: 11px; margin-bottom: 3px; }
-  .qc-sheet .pv-big { font-size: 18px; }
-  .qc-sheet .pv-rem { font-size: 15px; line-height: 1.4; padding: 7px 10px; }
-  .qc-sheet .pv-lbl { font-size: 12px; }
+  .qc-sheet .pv-strip > div, .vendor-sheet .pv-strip > div { padding: 6px 9px; font-size: 14px; }
+  .qc-sheet .pv-strip b, .vendor-sheet .pv-strip b { font-size: 11px; margin-bottom: 3px; }
+  .qc-sheet .pv-big, .vendor-sheet .pv-big { font-size: 18px; }
+  .qc-sheet .pv-rem, .vendor-sheet .pv-rem { font-size: 15px; line-height: 1.4; padding: 7px 10px; }
+  .qc-sheet .pv-lbl, .vendor-sheet .pv-lbl { font-size: 12px; }
+  .pv-rem2 { column-count: 2; column-gap: 8mm; margin-top: 2px; }
+  .pv-rem2 > div { break-inside: avoid; }
   .qc-sheet .checklist-item { font-size: 15px; gap: 9px; margin-bottom: 9px; line-height: 1.3; }
   .qc-sheet .checklist-box { width: 16px; height: 16px; border: 1.5px solid #333; margin-top: 1px; }
   .qc-sheet .qc-result { font-size: 14px; padding: 10px; margin-top: 12px; }
@@ -395,67 +445,86 @@ function VendorPrint({ order, vendors }) {
     return <div className="slip-sheet" style={{ fontSize: 13, color: "#555" }}>All items on this order are from stock, so there is nothing to send to a vendor.</div>;
   }
 
-  const sheets = [];
-  items.forEach((item, idx) => {
-    const vendor = vendors.find(v => v.id === item.vendorId);
-    const photos = splitFiles(item.images);
-    const meas = splitFiles(item.measurementPhotos);
-    const hardware = (item.hardware || []).filter(Boolean).join(", ");
-    const hasMeasPage = meas.pics.length > 0 || meas.others.length > 0;
-    const readyBy = showDate(item.committedDate);
-    const vendorName = (vendor && vendor.name) || "—";
-    const sign = <div className="pv-sign"><div>Vendor signature &amp; date</div><div>Induscraft</div></div>;
-
-    sheets.push(
-      <div key={idx + "a"} className="slip-sheet">
-        <div className="pv-hd">
-          <div><div className="t">{header}</div><div className="s">Vendor Purchase Order · Item {idx + 1} of {items.length}</div></div>
-          <OrderNoBox id={order.id}>Ordered {showDate(order.date)}{order.salesperson ? ` · ${order.salesperson}` : ""}</OrderNoBox>
-        </div>
-        <div className="pv-strip" style={{ gridTemplateColumns: "1.4fr 1fr 1fr 1fr" }}>
-          <div><b>Vendor</b><span className="pv-big">{vendorName}</span></div>
-          <div><b>Vendor phone</b>{(vendor && vendor.phone) || "—"}</div>
-          <div><b>Location</b>{(vendor && vendor.location) || "—"}</div>
-          <div><b>Ready by</b><span className="pv-big pv-red">{readyBy}</span></div>
-        </div>
-        <div className="pv-item">
-          <div><div className="n">{item.name}</div>{item.productId && <div className="sub">SKU {item.productId}</div>}</div>
-          <div className="q">QTY {item.qty || 1}</div>
-        </div>
-        <SpecStrip item={item} last={["Hardware", hardware]} />
-        <Remarks text={item.remarks} />
-        {photos.pics.length > 0
-          ? <PhotoBlock pics={photos.pics} mainH="110mm" restH="44mm" label="Product photos" />
-          : <div className="pv-empty">No product photo uploaded</div>}
-        <OtherFiles files={photos.others} where="it's on the order's Line items tab" />
-        {!hasMeasPage && sign}
-        <div className="pv-ft"><span>Prepared by Induscraft · {today()}</span><span>{order.id} · item {idx + 1} of {items.length}{hasMeasPage ? " · measurements on next page" : ""}</span></div>
-      </div>
-    );
-
-    if (hasMeasPage) {
-      sheets.push(
-        <div key={idx + "b"} className="slip-sheet">
-          <div className="pv-hd">
-            <div><div className="t">{order.id} · {item.name}</div><div className="s">Measurements · Qty {item.qty || 1}{item.wood ? ` · ${item.wood}` : ""}{polishOf(item) ? ` · ${polishOf(item)}` : ""} · Ready by {readyBy}</div></div>
-            <div className="r">{vendorName}</div>
-          </div>
-          {meas.pics.length > 0 && <div className="pv-lbl">Measurement drawings <span>{meas.pics.length + meas.others.length} {meas.pics.length + meas.others.length === 1 ? "file" : "files"}</span></div>}
-          {meas.pics.map((f, i) => (
-            <div key={i} style={{ marginTop: i ? "1.5mm" : 0 }}><Photo f={f} height="112mm" no={"M" + (i + 1)} /></div>
-          ))}
-          <OtherFiles files={meas.others} where="it's on the order's Line items tab" />
-          {sign}
-          <div className="pv-ft"><span>Prepared by Induscraft · {today()}</span><span>{order.id} · item {idx + 1} of {items.length} · measurements</span></div>
-        </div>
-      );
-    }
-  });
-
   return (
     <div>
       {skipped > 0 && <div className="no-print" style={{ fontSize: 11, color: "#777", marginBottom: 10 }}>{skipped} in-stock {skipped === 1 ? "item is" : "items are"} left out of the vendor print.</div>}
-      {sheets.map((s, i) => <div key={i} className={i < sheets.length - 1 ? "page-break" : ""}>{s}</div>)}
+      {items.map((item, idx) => {
+        const vendor = vendors.find(v => v.id === item.vendorId);
+        const photos = splitFiles(item.images);
+        const meas = splitFiles(item.measurementPhotos);
+        const hardware = (item.hardware || []).filter(Boolean).join(", ");
+        const readyBy = showDate(item.committedDate);
+        const vendorName = (vendor && vendor.name) || "—";
+        const twoColRemarks = remarksInTwoColumns(item.remarks);
+        const lay = vendorLayout({
+          remarks: item.remarks,
+          twoColRemarks,
+          photoCount: photos.pics.length,
+          fileCount: photos.others.length + meas.others.length,
+          measCount: meas.pics.length,
+          nameLength: String(item.name || "").length,
+        });
+        const [mainPic, ...thumbs] = photos.pics;
+
+        return (
+          <div key={idx} className={"slip-sheet vendor-sheet" + (idx < items.length - 1 ? " page-break" : "")}>
+            <div className="pv-hd">
+              <div><div className="t">{header}</div><div className="s">Vendor Purchase Order · Item {idx + 1} of {items.length}</div></div>
+              <OrderNoBox id={order.id}>Ordered {showDate(order.date)}{order.salesperson ? ` · ${order.salesperson}` : ""}</OrderNoBox>
+            </div>
+            <div className="pv-strip" style={{ gridTemplateColumns: "1.4fr 1fr 1fr 1fr" }}>
+              <div><b>Vendor</b><span className="pv-big">{vendorName}</span></div>
+              <div><b>Vendor phone</b>{(vendor && vendor.phone) || "—"}</div>
+              <div><b>Location</b>{(vendor && vendor.location) || "—"}</div>
+              <div><b>Ready by</b><span className="pv-big pv-red">{readyBy}</span></div>
+            </div>
+            <div className="pv-item">
+              <div><div className="n">{item.name}</div>{item.productId && <div className="sub">SKU {item.productId}</div>}</div>
+              <div className="q">QTY {item.qty || 1}</div>
+            </div>
+            <SpecStrip item={item} last={["Hardware", hardware]} />
+            <Remarks text={item.remarks} twoColumns={twoColRemarks} />
+
+            {/* Product photos: the main one large, the others in a column beside it (or in rows under it when there are many) */}
+            {mainPic ? (
+              <>
+                <div className="pv-lbl">Product photos <span>{photos.pics.length} {photos.pics.length === 1 ? "photo" : "photos"}</span></div>
+                {lay.thumbsBeside ? (
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 52mm", gap: "1.5mm" }} className="pv-g2">
+                    <Photo f={mainPic} height={lay.mainH + "mm"} no="1" />
+                    <div style={{ display: "flex", flexDirection: "column", gap: "1.5mm" }}>
+                      {thumbs.map((f, i) => <Photo key={i} f={f} height={lay.thumbH + "mm"} no={String(i + 2)} />)}
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <Photo f={mainPic} height={lay.mainH + "mm"} no={thumbs.length ? "1" : null} />
+                    {thumbs.length > 0 && (
+                      <div className="pv-g3" style={{ marginTop: "1.5mm" }}>
+                        {thumbs.map((f, i) => <Photo key={i} f={f} height="44mm" no={String(i + 2)} />)}
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
+            ) : <div className="pv-empty">No product photo uploaded</div>}
+            <OtherFiles files={photos.others} where="it's on the order's Line items tab" />
+
+            {/* Measurement drawings follow straight on: on this page when there is room, else on the next */}
+            {meas.pics.length > 0 && (
+              <div style={lay.measOnNextPage ? { breakBefore: "page", pageBreakBefore: "always" } : null}>
+                <div className="pv-lbl" style={{ marginTop: 8 }}>Measurement drawings · {order.id} · {item.name} <span>{meas.pics.length} {meas.pics.length === 1 ? "drawing" : "drawings"}</span></div>
+                {meas.pics.map((f, i) => (
+                  <div key={i} style={{ marginTop: i ? "1.5mm" : 0 }}><Photo f={f} height={(i === 0 && lay.firstMeasH ? lay.firstMeasH : 112) + "mm"} no={"M" + (i + 1)} /></div>
+                ))}
+              </div>
+            )}
+            <OtherFiles files={meas.others} where="measurement file, it's on the order's Line items tab" />
+            <div className="pv-sign"><div>Vendor signature &amp; date</div><div>Induscraft</div></div>
+            <div className="pv-ft"><span>Prepared by Induscraft · {today()}</span><span>{order.id} · item {idx + 1} of {items.length}</span></div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -500,7 +569,7 @@ function QCPrint({ order, vendors }) {
               <div className="q">QTY {item.qty || 1}</div>
             </div>
             <SpecStrip item={item} last={["Finishing", finishing]} />
-            <Remarks text={item.remarks} />
+            <Remarks text={item.remarks} twoColumns={remarksInTwoColumns(item.remarks)} />
             <div className="pv-g2" style={{ gridTemplateColumns: "1.25fr 1fr", gap: "5mm", breakInside: "auto", pageBreakInside: "auto" }}>
               <div style={{ minWidth: 0 }}>
                 <div className="pv-lbl">Ordered (product photos)</div>
