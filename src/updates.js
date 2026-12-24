@@ -65,7 +65,21 @@ const SALES = [
   },
 ];
 
+const VENDORS = {
+  id: "2026-12-24-vendors",
+  date: "24 Dec 2026",
+  title: "Vendors has its own menu",
+  items: [
+    { icon: "ti-list-check", title: "Work", text: "Items that need a vendor, have no promised date, are late or are due this week. Assign a vendor, set the date, mark Raw ready, log a problem or WhatsApp the vendor from the list." },
+    { icon: "ti-clipboard-list", title: "Orders by vendor", text: "Everything placed with every vendor on one screen. Filter by being made, late or finished, by store, or search for a vendor, order or item." },
+    { icon: "ti-address-book", title: "Directory", text: "Vendor details can now be edited. On-time rate counts a vendor as finished when the item reaches Raw ready, compared with the first date they promised. Moved dates and problems are counted too." },
+  ],
+};
+
+const OPERATIONS = [VENDORS];
+
 const ADMIN = [
+  { ...VENDORS, items: [...VENDORS.items, { icon: "ti-user-plus", title: "Operations login", text: "Settings > Users has a new Operations role: orders and the Vendors pages, without prices, costs or payments." }] },
   {
     id: "2026-12-18-store-managers",
     date: "18 Dec 2026",
@@ -140,5 +154,5 @@ const ADMIN = [
   },
 ];
 
-export const LOGS = { sales: SALES, admin: ADMIN };
+export const LOGS = { sales: SALES, admin: ADMIN, operations: OPERATIONS };
 export const logFor = role => LOGS[role] || null;

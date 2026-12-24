@@ -277,7 +277,7 @@ export default function MyStoresPanel({ orders, role, onOrderClick, onOpenDeal, 
     try { setData(await api.fetchStoreLeads()); }
     catch (e) { setData({ manages: [], available: [], leads: [] }); }
   }, []);
-  useEffect(() => { if (role !== "qc") load(); }, [role, load]);
+  useEffect(() => { if (role !== "qc" && role !== "operations") load(); }, [role, load]);
 
   const available = (data && data.available) || [];
   const canSwitch = role === "admin" && available.length > 1;
@@ -310,7 +310,7 @@ export default function MyStoresPanel({ orders, role, onOrderClick, onOpenDeal, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, loadReports, key]);
 
-  if (role === "qc" || !data || !available.length) return null;
+  if (role === "qc" || role === "operations" || !data || !available.length) return null;
   const toggleStore = s => setPicked(stores.includes(s) ? stores.filter(x => x !== s) : [...stores, s]);
   const CHIPB = on => ({ fontSize: 12, padding: "4px 11px", borderRadius: 14, cursor: "pointer", fontFamily: "inherit",
     border: on ? "0.5px solid #185FA5" : "0.5px solid var(--color-border-secondary)",

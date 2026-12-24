@@ -36,4 +36,5 @@ export const ROLES = {
   sales: { label: 'Sales' },
   qc: { label: 'QC' },
   accountant: { label: 'Accountant' },
+  operations: { label: 'Operations' },
 };

@@ -7,6 +7,8 @@ import { Badge, channelVariant, stageVariant, Btn, Card, SectionTitle, StatCard,
 import { STAGES, IN_STOCK_START_STAGE } from "./data";
 import { useUploads, PendingTiles } from "./useUploads";
 import { suggestVendorForItem } from "./vendorSuggest";
+import { changeItem, finishDate, vendorStatus, withPromisedDate, withVendor } from "./vendorLogic";
+import { StatusPill, showDate } from "./VendorParts";
 import { editPayment, deletePayment } from "./api";
 
 // Only this login may edit or delete a logged payment (the server enforces the same rule).
@@ -393,7 +395,7 @@ function StagePhotoStrip({ photos, label, canUpload, onAddPhoto }) {
 }
 
 // ── VENDOR ASSIGN ─────────────────────────────────────────
-function VendorAssign({ item, order, vendors, orders, onUpdate, onVendorCreated }) {
+function VendorAssign({ item, order, vendors, orders, onUpdate, onVendorCreated, role, currentUser }) {
   const [search, setSearch] = useState("");
   const [showNew, setShowNew] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
@@ -409,8 +411,7 @@ function VendorAssign({ item, order, vendors, orders, onUpdate, onVendorCreated 
 
   function assignVendor(vendorId) {
     const key = itemKey(item);
-    const updated = { ...order, items: order.items.map(i => itemKey(i) === key ? { ...i, vendorId, stageIndex: Math.max(i.stageIndex, 1) } : i), _editLogField: "Vendor assignment" };
-    onUpdate(updated);
+    onUpdate(changeItem(key, i => withVendor(i, vendorId), "Vendor assignment"));
     setShowDropdown(false);
     setSearch("");
   }
@@ -422,14 +423,7 @@ function VendorAssign({ item, order, vendors, orders, onUpdate, onVendorCreated 
   function applySuggestion() {
     if (!suggestion) return;
     const key = itemKey(item);
-    const updated = {
-      ...order,
-      items: order.items.map(i => itemKey(i) === key
-        ? { ...i, vendorId: suggestion.vendorId, ...(suggestion.cost ? { vendorCost: suggestion.cost } : {}), stageIndex: Math.max(i.stageIndex, 1) }
-        : i),
-      _editLogField: "Vendor assignment",
-    };
-    onUpdate(updated);
+    onUpdate(changeItem(key, i => withVendor(i, suggestion.vendorId, suggestion.cost ? { vendorCost: suggestion.cost } : {}), "Vendor assignment"));
     setShowDropdown(false);
     setSearch("");
   }
@@ -589,11 +583,11 @@ function VendorAssign({ item, order, vendors, orders, onUpdate, onVendorCreated 
             <input type="date" key={item.committedDate || ""} defaultValue={item.committedDate || ""}
               onBlur={e => {
                 if (e.target.value === (item.committedDate || "")) return;
-                const ckey = itemKey(item); onUpdate({ ...order, items: order.items.map(i => itemKey(i) === ckey ? { ...i, committedDate: e.target.value } : i), _editLogField: "Committed delivery date" });
+                const date = e.target.value; onUpdate(changeItem(itemKey(item), i => withPromisedDate(i, date, currentUser?.name), "Committed delivery date"));
               }}
               style={{ width: "100%", fontSize: 12, padding: "6px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-secondary)", color: "var(--color-text-primary)", fontFamily: "inherit" }} />
           </div>
-          <div>
+          {role === "admin" && <div>
             <div style={{ fontSize: 10, color: "var(--color-text-secondary)", marginBottom: 5 }}>Vendor cost (₹)</div>
             <input type="number" key={item.vendorCost || ""} defaultValue={item.vendorCost || ""}
               onBlur={e => {
@@ -602,7 +596,7 @@ function VendorAssign({ item, order, vendors, orders, onUpdate, onVendorCreated 
                 const vkey = itemKey(item); onUpdate({ ...order, items: order.items.map(i => itemKey(i) === vkey ? { ...i, vendorCost: parsed } : i), _editLogField: "Vendor cost" });
               }}
               style={{ width: "100%", fontSize: 12, padding: "6px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-secondary)", color: "var(--color-text-primary)", fontFamily: "inherit" }} />
-          </div>
+          </div>}
         </div>
       )}
     </div>
@@ -794,7 +788,7 @@ function FileTile({ img, aspect, selected, onClick, onRemove }) {
   );
 }
 
-function LineItemsTab({ order, role, vendors, orders, onUpdate, onVendorCreated }) {
+function LineItemsTab({ order, role, vendors, orders, onUpdate, onVendorCreated, currentUser }) {
   // Salespeople (and admins) can update product images for an item at any time,
   // independent of which stage it's in. This logs an edit-log entry so it's clear
   // who changed the reference photos and when.
@@ -971,8 +965,8 @@ function LineItemsTab({ order, role, vendors, orders, onUpdate, onVendorCreated 
                   </div>
                 )}
 
-                {/* Vendor assignment — Admin only */}
-                {role === "admin" && !item.inStock && (
+                {/* Vendor assignment — admin and operations (operations without the cost) */}
+                {(role === "admin" || role === "operations") && !item.inStock && (
                   <div style={{ marginTop: 16 }}>
                     <VendorAssign
                       item={item}
@@ -981,6 +975,8 @@ function LineItemsTab({ order, role, vendors, orders, onUpdate, onVendorCreated 
                       orders={orders}
                       onUpdate={onUpdate}
                       onVendorCreated={onVendorCreated}
+                      role={role}
+                      currentUser={currentUser}
                     />
                   </div>
                 )}
@@ -1032,6 +1028,8 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
     // and then to the customer (the store receives the goods, so the rep is the one who knows).
     if (role === "sales" && stageIndex >= 6) return true;
     if (role === "qc" && stageIndex >= 4 && stageIndex <= 5) return true;
+    // Operations handle the vendor part: they mark an item Raw ready when the vendor finishes it.
+    if (role === "operations" && stageIndex === 1) return true;
     return false;
   }
 
@@ -1299,7 +1297,7 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
                   title="Correct this item's stage — use if it was accidentally advanced or reverted"
                   style={{ fontSize: 11, padding: "3px 6px", borderRadius: 6, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-secondary)", fontFamily: "inherit", cursor: "pointer" }}
                 >
-                  {STAGES.map((s, i) => ({ s, i })).filter(({ i }) => visibleStage(item, i) && (role !== "sales" || i >= 6)).map(({ s, i }) => <option key={s} value={i}>{i}. {s}</option>)}
+                  {STAGES.map((s, i) => ({ s, i })).filter(({ i }) => visibleStage(item, i) && (role !== "sales" || i >= 6) && (role !== "operations" || i === 1 || i === 2)).map(({ s, i }) => <option key={s} value={i}>{i}. {s}</option>)}
                 </select>
               )}
             </div>
@@ -1546,6 +1544,7 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
 }
 
 function VendorsTab({ order, vendors, role, onVendorClick }) {
+  const [printKey, setPrintKey] = useState(null);
   const totalVendorCost = order.items.reduce((s, i) => s + (i.vendorCost || 0), 0);
   // Same margin as the admin Costs tab (costing.js): order value without GST, less vendor and
   // polishing costs per item, whole-order costs and local expenses.
@@ -1565,7 +1564,7 @@ function VendorsTab({ order, vendors, role, onVendorClick }) {
       )}
       {vendorItems.map(item => {
         const vendor = vendors.find(v => v.id === item.vendorId);
-        const isDelayed = item.actualDate && item.actualDate > item.committedDate;
+        const status = vendorStatus(item);
         return (
           <div key={itemKey(item)} style={{ border: "0.5px solid var(--color-border-tertiary)", borderRadius: 12, marginBottom: 14, overflow: "hidden" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", background: "var(--color-background-secondary)", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
@@ -1574,7 +1573,7 @@ function VendorsTab({ order, vendors, role, onVendorClick }) {
                 <div style={{ fontSize: 14, fontWeight: 500 }}>{vendor?.name || "Not assigned"}</div>
                 <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>{vendor?.contact && <span>{vendor.contact} &middot; </span>}{vendor?.phone} &middot; {vendor?.location}</div>
               </div>
-              {vendor && role === "admin" && (
+              {vendor && (role === "admin" || role === "operations") && (
                 <button onClick={() => onVendorClick(vendor.id)} style={{ fontSize: 11, padding: "5px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: 4, fontFamily: "inherit" }}>
                   <i className="ti ti-external-link" style={{ fontSize: 12 }} /> View vendor
                 </button>
@@ -1584,7 +1583,7 @@ function VendorsTab({ order, vendors, role, onVendorClick }) {
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                 <thead>
                   <tr>
-                    {["Item", ...(role === "admin" || role === "accountant" ? ["Vendor cost"] : []), "Committed by", "Actual", "Status"].map(h => (
+                    {["Item", ...(role === "admin" || role === "accountant" ? ["Vendor cost"] : []), "Committed by", "Finished", "Status"].map(h => (
                       <th key={h} style={{ textAlign: "left", fontSize: 10, color: "var(--color-text-secondary)", padding: "6px 8px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.4px" }}>{h}</th>
                     ))}
                   </tr>
@@ -1594,11 +1593,9 @@ function VendorsTab({ order, vendors, role, onVendorClick }) {
                     <td style={{ padding: "8px 8px" }}>{item.name}</td>
                     {(role === "admin" || role === "accountant") && <td style={{ padding: "8px 8px", fontWeight: 500 }}>{item.vendorCost ? formatCurrency(item.vendorCost) : "—"}</td>}
                     <td style={{ padding: "8px 8px", color: "var(--color-text-secondary)" }}>{item.committedDate || "—"}</td>
-                    <td style={{ padding: "8px 8px", color: isDelayed ? "#791F1F" : "#27500A" }}>{item.actualDate || "—"}</td>
+                    <td style={{ padding: "8px 8px", color: status.key === "doneLate" ? "#791F1F" : "#27500A" }}>{showDate(finishDate(item))}</td>
                     <td style={{ padding: "8px 8px" }}>
-                      <span style={{ fontSize: 11, padding: "2px 7px", borderRadius: 7, fontWeight: 500, background: isDelayed ? "#FAEEDA" : item.actualDate ? "#EAF3DE" : "#F1EFE8", color: isDelayed ? "#633806" : item.actualDate ? "#27500A" : "#444441" }}>
-                        {isDelayed ? "Delayed" : item.actualDate ? "On time" : "Pending"}
-                      </span>
+                      <StatusPill status={status} />
                     </td>
                   </tr>
                 </tbody>
@@ -1635,10 +1632,11 @@ function VendorsTab({ order, vendors, role, onVendorClick }) {
           )}
         </>
       )}
-      {role === "admin" && (
+      {printKey && <PrintView order={order} vendors={vendors} initialType="vendor" onlyItemKey={printKey} onClose={() => setPrintKey(null)} />}
+      {(role === "admin" || role === "operations") && (
         <>
           <div style={{ height: 0.5, background: "var(--color-border-tertiary)", margin: "16px 0" }} />
-          <SectionTitle>PO exports</SectionTitle>
+          <SectionTitle>Purchase orders</SectionTitle>
           {vendorItems.length === 0 && <div style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>No vendor purchase orders — all items are in stock.</div>}
           {vendorItems.map(item => {
             const vendor = vendors.find(v => v.id === item.vendorId);
@@ -1648,7 +1646,7 @@ function VendorsTab({ order, vendors, role, onVendorClick }) {
                   <div style={{ fontSize: 13, fontWeight: 500 }}><i className="ti ti-file-text" style={{ fontSize: 14, marginRight: 6, color: "var(--color-text-secondary)" }} />{vendor?.name || "Unassigned"} — PO</div>
                   <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginTop: 2 }}>{item.name} &middot; Due {item.committedDate || "—"}</div>
                 </div>
-                <Btn><i className="ti ti-download" style={{ fontSize: 13 }} /> Export PDF</Btn>
+                <Btn onClick={() => setPrintKey(itemKey(item))}><i className="ti ti-printer" style={{ fontSize: 13 }} /> Print or save PDF</Btn>
               </div>
             );
           })}
@@ -2089,7 +2087,7 @@ export default function OrderDetail({ order, role, vendors, orders, onBack, onUp
 
   // Tab visibility by role
   const canSeePayments = role === "admin" || role === "sales" || role === "accountant";
-  const canSeeVendors = role === "admin" || role === "qc";
+  const canSeeVendors = role === "admin" || role === "qc" || role === "operations";
 
   const tabs = ["Order info", "Line items", "Order tracker", ...(canSeeVendors ? ["Vendors & production"] : []), ...(canSeePayments ? ["Payments"] : []), ...(role === "sales" ? ["Local expenses"] : []), ...(role === "admin" ? ["Costs"] : [])];
 
@@ -2145,7 +2143,7 @@ export default function OrderDetail({ order, role, vendors, orders, onBack, onUp
       </div>
       <div style={{ background: "var(--color-background-primary)", borderRadius: "0 0 12px 12px", border: "0.5px solid var(--color-border-tertiary)", borderTop: "none", padding: 16, marginBottom: 12 }}>
         {tab === "Order info" && <OrderInfoTab order={order} role={role} onUpdate={onUpdate} currentUser={currentUser} />}
-        {tab === "Line items" && <LineItemsTab order={order} role={role} vendors={vendors} orders={orders} onUpdate={onUpdate} onVendorCreated={onVendorCreated} />}
+        {tab === "Line items" && <LineItemsTab order={order} role={role} vendors={vendors} orders={orders} onUpdate={onUpdate} onVendorCreated={onVendorCreated} currentUser={currentUser} />}
         {tab === "Order tracker" && <TrackerTab order={order} role={role} vendors={vendors} onUpdate={onUpdate} currentUser={currentUser} />}
         {tab === "Vendors & production" && canSeeVendors && <VendorsTab order={order} vendors={vendors} role={role} onVendorClick={onVendorClick} />}
         {tab === "Payments" && canSeePayments && <PaymentsTab order={order} role={role} onUpdate={onUpdate} currentUser={currentUser} onServerOrder={onServerOrder} />}
