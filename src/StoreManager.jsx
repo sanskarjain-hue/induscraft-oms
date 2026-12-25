@@ -5,6 +5,7 @@ import { channelLabel, daysOverdue, getOrderAttention, ATTENTION_TYPES, startOfT
 import { isHeld, openProblems } from "./vendorLogic";
 import { followUpState, todayStr, dayDiff } from "./followUp";
 import { buildReportText, copyText } from "./DailyReport";
+import { Go, leadHref, orderHref } from "./links";
 
 // "My stores" panel on Home for store managers (User.manages, set in Settings > Users).
 //
@@ -174,9 +175,10 @@ function Chip({ c }) {
 function ItemRow({ row, onOrderClick, onOpenDeal }) {
   const open = row.kind === "order" ? () => onOrderClick(row.orderId) : row.canOpen ? () => onOpenDeal(row.dealId) : null;
   const edge = TONE[row.tone].fg;
+  const Row = open ? Go : "div";
+  const link = open ? { to: row.kind === "order" ? orderHref(row.orderId) : leadHref(row.dealId), onGo: open } : {};
   return (
-    <div role={open ? "button" : undefined} tabIndex={open ? 0 : undefined} onClick={open || undefined}
-      onKeyDown={open ? e => { if (e.key === "Enter") open(); } : undefined}
+    <Row {...link}
       style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "8px 10px", borderTop: "0.5px solid var(--color-border-tertiary)", cursor: open ? "pointer" : "default", borderLeft: `3px solid ${edge}` }}>
       <i className={`ti ${row.kind === "order" ? "ti-package" : "ti-user"}`} style={{ fontSize: 15, color: "var(--color-text-secondary)", marginTop: 2 }} />
       <div style={{ flex: 1, minWidth: 0 }}>
@@ -192,7 +194,7 @@ function ItemRow({ row, onOrderClick, onOpenDeal }) {
           <i className="ti ti-phone" /> Call
         </a>
       )}
-    </div>
+    </Row>
   );
 }
 

@@ -4,6 +4,7 @@
 import { useCallback, useState } from "react";
 import { Badge, channelVariant, stageVariant, DelayDot, formatCurrency, formatDeliveryDate, firstItemImageSrc, channelLabel } from "./ui";
 import { STAGES } from "./data";
+import { Go, orderHref } from "./links";
 
 // "cards" | "table", remembered per page on this device (survives closing the tab).
 export function useViewMode(page) {
@@ -54,7 +55,7 @@ function ItemThumb({ item }) {
  *  attention  optional [{ type, label, count, who, itemNames }] (Home shows it)
  *  aheadCount optional: items further along than stageIdx (Home shows it)
  */
-export function OrderCard({ order: o, onClick, stageIdx, statusKey, late, isNew, delivery, attention, aheadCount, rescheduled }) {
+export function OrderCard({ order: o, onOpen, stageIdx, statusKey, late, isNew, delivery, attention, aheadCount, rescheduled }) {
   const items = o.items || [];
   // Cover photo: the first item that has a photo; the other items go in the small strip.
   let coverIdx = items.findIndex(i => firstItemImageSrc(i));
@@ -69,9 +70,7 @@ export function OrderCard({ order: o, onClick, stageIdx, statusKey, late, isNew,
   const statusText = overdue ? `Overdue \u00b7 ${late}d late` : statusKey === "delayed" ? "Delayed" : "On track";
 
   return (
-    <div className={`oc-card${overdue ? " is-overdue" : isNew ? " is-new" : ""}`}
-      role="button" tabIndex={0} onClick={onClick}
-      onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } }}>
+    <Go className={`oc-card${overdue ? " is-overdue" : isNew ? " is-new" : ""}`} to={orderHref(o._id)} onGo={onOpen}>
       <div className="oc-photo">
         {coverSrc ? (
           <img src={coverSrc} alt={coverItem.name || ""} loading="lazy" />
@@ -122,7 +121,7 @@ export function OrderCard({ order: o, onClick, stageIdx, statusKey, late, isNew,
           </span>
         </div>
       </div>
-    </div>
+    </Go>
   );
 }
 

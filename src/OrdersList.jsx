@@ -4,6 +4,7 @@ import { Badge, channelVariant, stageVariant, delayStatus, DelayDot, formatCurre
 import { STAGES, channelsFor } from "./data";
 import NewOrderForm from "./NewOrderForm";
 import { OrderCard, OrderCardGrid, ViewToggle, useViewMode } from "./OrderCards";
+import { Go, orderHref, rowLink } from "./links";
 
 export default function OrdersList({ orders, vendors, role, onOrderClick, onNewOrder, prefill, onPrefillUsed, currentUser }) {
   const [channelFilter, setChannelFilter] = useSticky("orders", "channelFilter", "All");
@@ -125,7 +126,7 @@ export default function OrdersList({ orders, vendors, role, onOrderClick, onNewO
               const late = daysOverdue(o, today);
               const ds = delayStatus(o);
               return (
-                <OrderCard key={o.id} order={o} onClick={() => onOrderClick(o.id)}
+                <OrderCard key={o.id} order={o} onOpen={() => onOrderClick(o._id)}
                   stageIdx={Math.min(...o.items.map(i => i.stageIndex))}
                   statusKey={late > 0 ? "overdue" : ds === "delayed" ? "delayed" : "on-track"}
                   late={late} isNew={isNewOrder(o)} />
@@ -159,14 +160,14 @@ export default function OrdersList({ orders, vendors, role, onOrderClick, onNewO
               const statusKey = isOverdue ? "overdue" : ds === "delayed" ? "delayed" : "on-track";
               const orderIsNew = isNewOrder(o);
               return (
-                <tr key={o.id} onClick={() => onOrderClick(o.id)}
+                <tr key={o.id} {...rowLink(orderHref(o._id), () => onOrderClick(o._id))}
                   style={{ cursor: "pointer", background: isOverdue ? "#FCEBEB" : orderIsNew ? "#F0FAF0" : "transparent" }}
                   onMouseEnter={e => e.currentTarget.style.background = isOverdue ? "#f8d7d7" : orderIsNew ? "#e4f5e4" : "var(--color-background-secondary)"}
                   onMouseLeave={e => e.currentTarget.style.background = isOverdue ? "#FCEBEB" : orderIsNew ? "#F0FAF0" : "transparent"}>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", width: 48 }}>
                     {orderIsNew && <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 5, background: "#27500A", color: "white", fontWeight: 600, letterSpacing: "0.3px" }}>NEW</span>}
                   </td>
-                  <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontWeight: 500, color: "var(--color-text-info)" }}>{o.id}</td>
+                  <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontWeight: 500, color: "var(--color-text-info)" }}><Go to={orderHref(o._id)} onGo={() => onOrderClick(o._id)}>{o.id}</Go></td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", color: "var(--color-text-secondary)" }}>{o.date}</td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>{o.customer.name}</td>
                   <td style={{ padding: "8px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>

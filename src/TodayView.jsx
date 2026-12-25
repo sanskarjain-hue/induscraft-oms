@@ -4,6 +4,7 @@ import { formatCurrency } from "./ui";
 import { followUpState, dueLabel, todayStr, addDays } from "./followUp";
 import WhatsAppPanel from "./WhatsAppPanel";
 import { shortDate } from "./waTemplates";
+import { Go, leadHref } from "./links";
 
 const LOST_REASONS = ["Price", "Bought elsewhere", "Still planning", "No response", "Budget cut", "Other"];
 const CHIPS = [{ days: 1, label: "Tomorrow" }, { days: 3, label: "3 days" }, { days: 7, label: "1 week" }];
@@ -41,7 +42,7 @@ function DealCard({ deal, state, role, busy, onOpen, onCall }) {
     <div role="group" aria-label={deal.customerName}
       style={{ background: "var(--color-background-primary)", border: "0.5px solid var(--color-border-tertiary)", borderRadius: 12, padding: "12px 14px", opacity: busy ? 0.6 : 1 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
-        <button onClick={() => onOpen(deal)} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 14, fontWeight: 600, color: "var(--color-text-primary)", fontFamily: "inherit", textAlign: "left" }}>{deal.customerName}</button>
+        <Go to={leadHref(deal._id)} onGo={() => onOpen(deal._id)} style={{ fontSize: 14, fontWeight: 600, color: "var(--color-text-primary)" }}>{deal.customerName}</Go>
         {deal.estimatedValue ? <span style={{ fontSize: 13, fontWeight: 500, color: "var(--color-text-info)", whiteSpace: "nowrap" }}>{formatCurrency(deal.estimatedValue)}</span> : null}
       </div>
       {deal.enquiry && <div style={{ fontSize: 12, ...MUTED, marginTop: 3, lineHeight: 1.4 }}>{deal.enquiry.slice(0, 80)}{deal.enquiry.length > 80 ? "…" : ""}</div>}
@@ -57,7 +58,7 @@ function DealCard({ deal, state, role, busy, onOpen, onCall }) {
         <div style={{ display: "flex", gap: 8, marginTop: 10, alignItems: "center" }}>
           <button onClick={() => setPanel(true)} disabled={busy} style={{ ...BTN, background: "#27500A", borderColor: "#27500A", color: "white", fontWeight: 500 }}>Called ✓</button>
           {deal.customerPhone && <a href={`tel:${deal.customerPhone.replace(/[^\d+]/g, "")}`} style={{ ...BTN, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 5 }}><i className="ti ti-phone" style={{ fontSize: 14 }} aria-hidden="true" />{deal.customerPhone}</a>}
-          <button onClick={() => onOpen(deal)} style={{ ...BTN, marginLeft: "auto", color: "var(--color-text-secondary)" }}>Open</button>
+          <Go to={leadHref(deal._id)} onGo={() => onOpen(deal._id)} style={{ ...BTN, marginLeft: "auto", color: "var(--color-text-secondary)" }}>Open</Go>
         </div>
       )}
 
@@ -94,7 +95,7 @@ function DealCard({ deal, state, role, busy, onOpen, onCall }) {
 
 const telHref = p => `tel:${String(p || "").replace(/[^\d+]/g, "")}`;
 
-function QuoteNudgeCard({ n, role, busy, onOpenDealId, onFollowedUp, onSent }) {
+function QuoteNudgeCard({ n, role, busy, onOpen, onFollowedUp, onSent }) {
   const [wa, setWa] = useState(false);
   const expiring = n.kind === "expiring";
   const when = expiring
@@ -105,7 +106,7 @@ function QuoteNudgeCard({ n, role, busy, onOpenDealId, onFollowedUp, onSent }) {
       style={{ background: "var(--color-background-primary)", border: "0.5px solid #E7C98F", borderLeft: "3px solid #BA7517", borderRadius: 12, padding: "12px 14px", opacity: busy ? 0.6 : 1 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
         <div style={{ fontSize: 14, fontWeight: 600, minWidth: 0 }}>
-          {n.dealId ? <button onClick={() => onOpenDealId(n.dealId)} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 14, fontWeight: 600, color: "var(--color-text-primary)", fontFamily: "inherit", textAlign: "left" }}>{n.customerName || "Customer"}</button> : (n.customerName || "Customer")}
+          {n.dealId ? <Go to={leadHref(n.dealId)} onGo={() => onOpen(n.dealId)} style={{ fontSize: 14, fontWeight: 600, color: "var(--color-text-primary)" }}>{n.customerName || "Customer"}</Go> : (n.customerName || "Customer")}
           <span style={{ fontWeight: 400, fontSize: 12, ...MUTED }}> · {n.number}</span>
         </div>
         <span style={{ fontSize: 13, fontWeight: 500, color: "var(--color-text-info)", whiteSpace: "nowrap" }}>{formatCurrency(n.total)}</span>
@@ -122,7 +123,7 @@ function QuoteNudgeCard({ n, role, busy, onOpenDealId, onFollowedUp, onSent }) {
           <button onClick={() => onFollowedUp(n)} disabled={busy} style={{ ...BTN, background: "#27500A", borderColor: "#27500A", color: "white", fontWeight: 500 }}>Followed up ✓</button>
           <button onClick={() => setWa(true)} style={{ ...BTN, borderColor: "#25D366", color: "#1E6B34", display: "inline-flex", alignItems: "center", gap: 5 }}><i className="ti ti-brand-whatsapp" style={{ fontSize: 14 }} aria-hidden="true" />WhatsApp</button>
           {n.customerPhone && <a href={telHref(n.customerPhone)} style={{ ...BTN, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 5 }}><i className="ti ti-phone" style={{ fontSize: 14 }} aria-hidden="true" />Call</a>}
-          {n.dealId && <button onClick={() => onOpenDealId(n.dealId)} style={{ ...BTN, marginLeft: "auto", color: "var(--color-text-secondary)" }}>Open lead</button>}
+          {n.dealId && <Go to={leadHref(n.dealId)} onGo={() => onOpen(n.dealId)} style={{ ...BTN, marginLeft: "auto", color: "var(--color-text-secondary)" }}>Open lead</Go>}
         </div>
       )}
       {wa && (
@@ -134,15 +135,15 @@ function QuoteNudgeCard({ n, role, busy, onOpenDealId, onFollowedUp, onSent }) {
   );
 }
 
-function ReviveCard({ n, role, busy, onOpenDealId, onAnswer, onSent }) {
+function ReviveCard({ n, role, busy, onOpen, onAnswer, onSent }) {
   const [wa, setWa] = useState(false);
   return (
     <div role="group" aria-label={`${n.customerName} lost lead`} className="nudge-card"
       style={{ background: "var(--color-background-primary)", border: "0.5px solid #C9D7EC", borderLeft: "3px solid #185FA5", borderRadius: 12, padding: "12px 14px", opacity: busy ? 0.6 : 1 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
-        <button onClick={() => onOpenDealId(n.dealId)} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 14, fontWeight: 600, color: "var(--color-text-primary)", fontFamily: "inherit", textAlign: "left" }}>
+        <Go to={leadHref(n.dealId)} onGo={() => onOpen(n.dealId)} style={{ fontSize: 14, fontWeight: 600, color: "var(--color-text-primary)" }}>
           {n.customerName}{n.number && <span style={{ fontWeight: 400, fontSize: 12, ...MUTED }}> · {n.number}</span>}
-        </button>
+        </Go>
         {n.estimatedValue ? <span style={{ fontSize: 13, fontWeight: 500, color: "var(--color-text-info)", whiteSpace: "nowrap" }}>{formatCurrency(n.estimatedValue)}</span> : null}
       </div>
       {n.enquiry && <div style={{ fontSize: 12, ...MUTED, marginTop: 3, lineHeight: 1.4 }}>{n.enquiry.slice(0, 80)}{n.enquiry.length > 80 ? "…" : ""}</div>}
@@ -171,7 +172,7 @@ function ReviveCard({ n, role, busy, onOpenDealId, onAnswer, onSent }) {
 }
 
 // nudges: { quotes, revive } already filtered by the page's filters.
-export function NeedsAction({ nudges, role, onOpenDealId, onChanged }) {
+export function NeedsAction({ nudges, role, onOpen, onChanged }) {
   const [busyId, setBusyId] = useState(null);
   const [notice, setNotice] = useState(null);
   const quotes = (nudges && nudges.quotes) || [];
@@ -209,7 +210,7 @@ export function NeedsAction({ nudges, role, onOpenDealId, onChanged }) {
         <div style={{ marginBottom: revive.length ? 14 : 0 }}>
           <div style={{ fontSize: 12, ...MUTED, marginBottom: 8 }}>Quotes to chase</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {quotes.map(n => <QuoteNudgeCard key={n.quoteId} n={n} role={role} busy={busyId === n.quoteId} onOpenDealId={onOpenDealId} onFollowedUp={followedUp} onSent={() => onChanged()} />)}
+            {quotes.map(n => <QuoteNudgeCard key={n.quoteId} n={n} role={role} busy={busyId === n.quoteId} onOpen={onOpen} onFollowedUp={followedUp} onSent={() => onChanged()} />)}
           </div>
         </div>
       )}
@@ -217,7 +218,7 @@ export function NeedsAction({ nudges, role, onOpenDealId, onChanged }) {
         <div>
           <div style={{ fontSize: 12, ...MUTED, marginBottom: 8 }}>Lost leads worth another call</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {revive.map(n => <ReviveCard key={n.dealId} n={n} role={role} busy={busyId === n.dealId} onOpenDealId={onOpenDealId} onAnswer={answer} onSent={() => onChanged()} />)}
+            {revive.map(n => <ReviveCard key={n.dealId} n={n} role={role} busy={busyId === n.dealId} onOpen={onOpen} onAnswer={answer} onSent={() => onChanged()} />)}
           </div>
         </div>
       )}
@@ -226,7 +227,7 @@ export function NeedsAction({ nudges, role, onOpenDealId, onChanged }) {
 }
 
 // deals: open deals only, already filtered by the page's filters.
-export default function TodayView({ deals, role, onOpen, onDealChanged, nudges, onOpenDealId, onNudgesChanged }) {
+export default function TodayView({ deals, role, onOpen, onDealChanged, nudges, onNudgesChanged }) {
   const [busyId, setBusyId] = useState(null);
   const [notice, setNotice] = useState(null); // { ok, text }
   const [showOlder, setShowOlder] = useState(false);
@@ -269,7 +270,7 @@ export default function TodayView({ deals, role, onOpen, onDealChanged, nudges, 
         </div>
       )}
 
-      {nudges && <NeedsAction nudges={nudges} role={role} onOpenDealId={onOpenDealId} onChanged={onNudgesChanged} />}
+      {nudges && <NeedsAction nudges={nudges} role={role} onOpen={onOpen} onChanged={onNudgesChanged} />}
 
       <div style={{ fontSize: 13, ...MUTED, marginBottom: 10 }}>
         {due.length === 0 ? "No follow-ups due today." : `${due.length} ${due.length === 1 ? "deal" : "deals"} to follow up, biggest first.`}

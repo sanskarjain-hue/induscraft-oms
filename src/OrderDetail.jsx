@@ -11,6 +11,7 @@ import { changeItem, finishDate, heldFrom, isHeld, noVendorFields, openProblems,
 import { ProblemForm, StatusPill, showDate } from "./VendorParts";
 import ProblemCard from "./ProblemCard";
 import { editPayment, deletePayment } from "./api";
+import { Go, vendorHref } from "./links";
 
 // Only this login may edit or delete a logged payment (the server enforces the same rule).
 const PAYMENT_EDITOR_USERNAME = "sanskar";
@@ -1592,9 +1593,9 @@ function VendorsTab({ order, vendors, role, onVendorClick }) {
                 <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>{vendor?.contact && <span>{vendor.contact} &middot; </span>}{vendor?.phone} &middot; {vendor?.location}</div>
               </div>
               {vendor && (role === "admin" || role === "operations") && (
-                <button onClick={() => onVendorClick(vendor.id)} style={{ fontSize: 11, padding: "5px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: 4, fontFamily: "inherit" }}>
+                <Go to={vendorHref(vendor.id)} onGo={() => onVendorClick(vendor.id)} style={{ fontSize: 11, padding: "5px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: 4, fontFamily: "inherit" }}>
                   <i className="ti ti-external-link" style={{ fontSize: 12 }} /> View vendor
-                </button>
+                </Go>
               )}
             </div>
             <div style={{ padding: "14px 16px" }}>

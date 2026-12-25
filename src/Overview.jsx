@@ -3,6 +3,7 @@ import * as api from "./api";
 import PersonOrders from "./PersonOrders";
 import { Drill, DetailPanel } from "./DetailPanel";
 import { useSticky } from "./sticky";
+import { leadHref, orderHref } from "./links";
 
 const inr = n => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
 // ₹1,20,000 -> ₹1.2L, ₹2,50,00,000 -> ₹2.5Cr
@@ -265,6 +266,7 @@ export default function Overview({ onOpenPayouts, onOpenPipeline, onOpenLeads, o
     if (kind === "commission") return setReviewing({ key: r.personKey, name: r.name, month: panel.m });
     if (r.dealId && onOpenDeal) return onOpenDeal(r.dealId);
   }
+  const rowHref = r => (kind === "orders" ? orderHref(r.id) : kind !== "commission" && r.dealId ? leadHref(r.dealId) : null);
   const leads = f => onOpenLeads ? onOpenLeads(f) : onOpenPipeline && onOpenPipeline();
 
   return (
@@ -329,7 +331,7 @@ export default function Overview({ onOpenPayouts, onOpenPipeline, onOpenLeads, o
       )}
       {panel && kind && (
         <DetailPanel key={JSON.stringify(drillSpec)} title={panel.title} subtitle={monthLabel(panel.m)}
-          columns={COLUMNS[kind]} unit={UNITS[kind]} load={panel.load} onRowClick={onRow} onClose={closeDrill}
+          columns={COLUMNS[kind]} unit={UNITS[kind]} load={panel.load} onRowClick={onRow} rowHref={rowHref} onClose={closeDrill}
           note={NOTES[panel.metric]} empty="Nothing behind this figure." />
       )}
       {reviewing && data && <PersonOrders month={reviewing.month || data.month} person={reviewing} onClose={() => setReviewing(null)} onChanged={() => load()} />}

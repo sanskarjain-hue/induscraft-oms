@@ -1,6 +1,7 @@
 // For a salesperson: own orders where the vendor's date puts the customer's delivery date at risk.
 // They tell the customer, then tick it off. It comes back if the vendor moves the date later again.
 import { changeItem, itemKey, withCustomerTold } from "./vendorLogic";
+import { Go, orderHref } from "./links";
 import { showDate } from "./VendorParts";
 import { waLink } from "./waTemplates";
 
@@ -14,7 +15,7 @@ export default function DeliveryAlerts({ rows, by, onUpdateOrder, onOrderClick }
         return (
           <div key={order._id} className="vn-item" data-testid="alert-row">
             <div className="vn-main">
-              <div className="vn-name"><button className="vn-link" onClick={() => onOrderClick(order._id)}>{order.id}</button> · {customer.name || "No name"}</div>
+              <div className="vn-name"><Go className="vn-link" to={orderHref(order._id)} onGo={() => onOrderClick(order._id)}>{order.id}</Go> · {customer.name || "No name"}</div>
               {items.map(({ item, risk }) => (
                 <div key={itemKey(item)} className="vn-sub">{item.name}: customer expects {showDate(item.currentDelivery)}, {risk.due ? `workshop date ${showDate(risk.due)}` : "no workshop date yet"}</div>
               ))}

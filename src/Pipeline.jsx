@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { useSticky, takeOnce } from "./sticky";
+import { useSticky } from "./sticky";
+import { Go, leadHref, rowLink } from "./links";
 import { Drill } from "./DetailPanel";
 import * as api from "./api";
 import { formatCurrency } from "./ui";
@@ -581,14 +582,14 @@ function KanbanView({ deals, onOpen, onMove }) {
               : stageDeals.map(deal => {
                   const days = daysSince(deal.lastContacted);
                   return (
-                    <div key={deal._id} onClick={() => onOpen(deal)}
+                    <div key={deal._id} {...rowLink(leadHref(deal._id), () => onOpen(deal._id))}
                       draggable={canDrag}
                       onDragStart={canDrag ? (e => { setDragId(deal._id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", deal._id); }) : undefined}
                       onDragEnd={canDrag ? (() => { setDragId(null); setOverStage(null); }) : undefined}
                       style={{ background: "var(--color-background-primary)", border: "0.5px solid var(--color-border-tertiary)", borderRadius: 10, padding: "12px 14px", cursor: canDrag ? "grab" : "pointer", marginBottom: 8, opacity: dragId === deal._id ? 0.4 : 1, transition: "opacity 0.15s" }}
                       onMouseEnter={e => e.currentTarget.style.background = "var(--color-background-secondary)"}
                       onMouseLeave={e => e.currentTarget.style.background = "var(--color-background-primary)"}>
-                      <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 3 }}>{deal.number && <span style={{ fontWeight: 400, color: "var(--color-text-secondary)", fontSize: 11, marginRight: 6 }}>{deal.number}</span>}{deal.customerName}</div>
+                      <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 3 }}>{deal.number && <span style={{ fontWeight: 400, color: "var(--color-text-secondary)", fontSize: 11, marginRight: 6 }}>{deal.number}</span>}<Go to={leadHref(deal._id)} onGo={() => onOpen(deal._id)} draggable={false}>{deal.customerName}</Go></div>
                       {deal.enquiry && <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginBottom: 6, lineHeight: 1.4 }}>{deal.enquiry.slice(0, 55)}{deal.enquiry.length > 55 ? "..." : ""}</div>}
                       {(deal.source || deal.channel) && <div style={{ fontSize: 10, color: "var(--color-text-secondary)", marginBottom: 6 }}>{deal.source || deal.channel}{followUpState(deal).bucket === "today" && <span style={{ color: "#633806", fontWeight: 500 }}> · follow-up due</span>}</div>}
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -751,13 +752,14 @@ function StaleDealsModal({ onClose, onDone }) {
 }
 
 // ── MAIN PIPELINE ─────────────────────────────────────────
-export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales }) {
+// leadId: the lead whose window is open (it is part of the page's address, so App.jsx holds it).
+export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales, leadId, onOpenLead }) {
   const [deals, setDeals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useSticky("leads", "view", role === "sales" ? "today" : "table"); // today | table | kanban | closed
   const [showNewDeal, setShowNewDeal] = useState(false);
   const [showStale, setShowStale] = useState(false);
-  const [openDeal, setOpenDeal] = useState(null);
+  const openDeal = leadId ? deals.find(d => d._id === leadId) : null;
   const [sortCol, setSortCol] = useSticky("leads", "sortCol", "lastContacted");
   const [sortDir, setSortDir] = useSticky("leads", "sortDir", "desc");
 
@@ -789,19 +791,11 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
     try { setDeals(await api.fetchDeals()); } catch {}
     await loadNudges();
   }
-  function openDealById(id) {
-    const d = deals.find(x => x._id === id);
-    if (d) setOpenDeal(d);
-  }
 
   async function loadDeals() {
     setLoading(true);
     try {
-      const all = await api.fetchDeals();
-      setDeals(all);
-      // A deal picked from a list on another page (e.g. Business) opens once Leads has loaded.
-      const want = takeOnce("leads", "openDealId");
-      if (want) { const d = all.find(x => x._id === want); if (d) setOpenDeal(d); }
+      setDeals(await api.fetchDeals());
     } finally { setLoading(false); }
   }
 
@@ -811,18 +805,12 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
 
   function handleUpdate(updated) {
     setDeals(prev => prev.map(d => d._id === updated._id ? updated : d));
-    setOpenDeal(updated);
     loadNudges(); // a call, WhatsApp or stage move can clear a reminder
   }
 
   // After a quote is saved / copied / deleted the server updates the lead (estimated value, log).
-  async function refreshDeal(id) {
-    try {
-      const all = await api.fetchDeals();
-      setDeals(all);
-      const fresh = all.find(d => d._id === id);
-      if (fresh) setOpenDeal(prev => (prev && prev._id === id ? fresh : prev));
-    } catch {}
+  async function refreshDeals() {
+    try { setDeals(await api.fetchDeals()); } catch {}
   }
 
   // Same as handleUpdate but without opening the deal window (used by the Today list).
@@ -975,8 +963,8 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
       {loading ? (
         <div style={{ padding: 40, textAlign: "center", color: "var(--color-text-secondary)", fontSize: 13 }}>Loading...</div>
       ) : view === "today" ? (
-        <TodayView deals={filtered} role={role} onOpen={setOpenDeal} onDealChanged={d => { replaceDeal(d); loadNudges(); api.nudgesChanged(); }}
-          nudges={shownNudges} onOpenDealId={openDealById} onNudgesChanged={afterNudge} />
+        <TodayView deals={filtered} role={role} onOpen={onOpenLead} onDealChanged={d => { replaceDeal(d); loadNudges(); api.nudgesChanged(); }}
+          nudges={shownNudges} onNudgesChanged={afterNudge} />
       ) : view === "kanban" ? (
         <>
           {moveError && (
@@ -986,7 +974,7 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
             </div>
           )}
           {KANBAN_DRAG && <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginBottom: 10 }}>Drag a card to another column to change its stage. Use the deal window for Won / Lost.</div>}
-          <KanbanView deals={filtered} onOpen={setOpenDeal} onMove={handleMove} />
+          <KanbanView deals={filtered} onOpen={onOpenLead} onMove={handleMove} />
         </>
       ) : (
         /* Table view — active or closed */
@@ -1012,10 +1000,10 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
               {filtered.map(deal => {
                 const days = daysSince(deal.lastContacted);
                 return (
-                  <tr key={deal._id} onClick={() => setOpenDeal(deal)} style={{ cursor: "pointer" }}
+                  <tr key={deal._id} {...rowLink(leadHref(deal._id), () => onOpenLead(deal._id))} style={{ cursor: "pointer" }}
                     onMouseEnter={e => e.currentTarget.style.background = "var(--color-background-secondary)"}
                     onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
-                    <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontWeight: 500 }}>{deal.customerName}{deal.number && <div style={{ fontSize: 11, fontWeight: 400, color: "var(--color-text-secondary)" }}>{deal.number}</div>}</td>
+                    <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontWeight: 500 }}><Go to={leadHref(deal._id)} onGo={() => onOpenLead(deal._id)}>{deal.customerName}</Go>{deal.number && <div style={{ fontSize: 11, fontWeight: 400, color: "var(--color-text-secondary)" }}>{deal.number}</div>}</td>
                     <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontSize: 12, color: "var(--color-text-secondary)" }}>{deal.customerPhone || "—"}</td>
                     <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontSize: 12, color: "var(--color-text-secondary)", maxWidth: 220 }}>
                       <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{deal.enquiry || "—"}</div>
@@ -1042,9 +1030,15 @@ export default function Pipeline({ currentUser, role, onCreateOrder, onOpenSales
         </div>
       )}
 
+      {leadId && !openDeal && !loading && deals.length > 0 && (
+        <div role="alert" style={{ position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 2000, display: "flex", alignItems: "center", gap: 12, maxWidth: "92vw", padding: "10px 14px", borderRadius: 10, border: "0.5px solid #E8C98A", background: "#FAEEDA", color: "#633806", fontSize: 13 }}>
+          This lead isn't in your list. It may have been deleted, or it belongs to someone else.
+          <button onClick={() => onOpenLead(null)} style={{ fontSize: 12, padding: "4px 10px", borderRadius: 7, border: "0.5px solid #E8C98A", background: "white", color: "#633806", cursor: "pointer", fontFamily: "inherit" }}>OK</button>
+        </div>
+      )}
       {showNewDeal && <NewDealModal currentUser={currentUser} salespeople={salespeople} onSave={() => { setShowNewDeal(false); loadDeals(); }} onClose={() => setShowNewDeal(false)} />}
       {showStale && <StaleDealsModal onClose={() => setShowStale(false)} onDone={loadDeals} />}
-      {openDeal && <DealDetailModal deal={openDeal} onUpdate={handleUpdate} onDelete={handleDelete} onClose={() => setOpenDeal(null)} onCreateOrder={onCreateOrder} onRefreshDeal={() => refreshDeal(openDeal._id)} role={role} salespeople={salespeople} />}
+      {openDeal && <DealDetailModal key={openDeal._id} deal={openDeal} onUpdate={handleUpdate} onDelete={handleDelete} onClose={() => onOpenLead(null)} onCreateOrder={onCreateOrder} onRefreshDeal={refreshDeals} role={role} salespeople={salespeople} />}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 import { useMemo } from "react";
 import { channelLabel } from "./ui";
 import { inr } from "./DetailPanel";
+import { Go, orderHref, rowLink, vendorHref } from "./links";
 import { useSticky } from "./sticky";
 import { finishDate, firstPromise, isOpenRow, itemKey, placedItems, vendorDone } from "./vendorLogic";
 import { MessageVendor, StatusPill, StoreSelect, Thumb, showDate } from "./VendorParts";
@@ -18,8 +19,8 @@ export function PlacedTable({ rows, showCost, onOrderClick }) {
         <thead><tr><th>Order</th><th>Item</th><th>Store</th><th>Order date</th><th>Promised</th><th>Finished</th><th>Status</th>{showCost && <th className="num">Cost</th>}</tr></thead>
         <tbody>
           {rows.map(r => (
-            <tr key={`${r.order._id}-${itemKey(r.item)}`} onClick={() => onOrderClick(r.order._id)} data-testid="placed-row">
-              <td><button className="vn-link" onClick={e => { e.stopPropagation(); onOrderClick(r.order._id); }}>{r.order.id}</button></td>
+            <tr key={`${r.order._id}-${itemKey(r.item)}`} {...rowLink(orderHref(r.order._id), () => onOrderClick(r.order._id))} data-testid="placed-row">
+              <td><Go className="vn-link" to={orderHref(r.order._id)} onGo={() => onOrderClick(r.order._id)}>{r.order.id}</Go></td>
               <td><div className="vn-cell"><Thumb item={r.item} size={36} /><span>{r.item.name || "Item"}{(Number(r.item.qty) || 1) > 1 && ` × ${r.item.qty}`}</span></div></td>
               <td>{channelLabel(r.order.channel)}</td>
               <td>{showDate(r.order.date)}</td>
@@ -95,7 +96,7 @@ export default function VendorOrders({ orders, vendors, role, onOrderClick, onVe
               {late > 0 && <span className="vn-late">{late} late</span>}
               <span className="vn-spacer" />
               <MessageVendor vendor={g.vendor} rows={waiting} label="Ask for status" onSaveLang={onUpdateVendor} />
-              {g.vendor && <button className="vn-btn" onClick={() => onVendorClick(g.vendor.id)}>Profile</button>}
+              {g.vendor && <Go className="vn-btn" to={vendorHref(g.vendor.id)} onGo={() => onVendorClick(g.vendor.id)}>Profile</Go>}
             </header>
             {isOpen && <PlacedTable rows={g.rows} showCost={showCost} onOrderClick={onOrderClick} />}
           </section>
