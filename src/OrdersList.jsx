@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useSticky } from "./sticky";
-import { Badge, channelVariant, stageVariant, delayStatus, DelayDot, formatCurrency, isNewOrder, isPastOrder, firstItemImageSrc, daysOverdue, startOfToday, channelLabel, collectB2BTags } from "./ui";
+import { Badge, channelVariant, stageVariant, delayStatus, DelayDot, formatCurrency, isNewOrder, isPastOrder, PastTag, firstItemImageSrc, daysOverdue, startOfToday, channelLabel, collectB2BTags } from "./ui";
 import { STAGES, channelsFor } from "./data";
 import NewOrderForm from "./NewOrderForm";
 import { OrderCard, OrderCardGrid, ViewToggle, useViewMode } from "./OrderCards";
@@ -20,7 +20,11 @@ export default function OrdersList({ orders, vendors, role, onOrderClick, onNewO
     if (prefill) setShowForm(true);
   }, [prefill]);
 
-  const activeOrders = orders.filter(o => o.status !== 'archived' && !isPastOrder(o));
+  // Searching also looks through the Archive; those orders come last, tagged. Without a search the
+  // list is active orders only.
+  const past = new Set(orders.filter(isPastOrder));
+  const activeOrders = orders.filter(o => !past.has(o));
+  const searchable = search.trim() ? [...activeOrders, ...past] : activeOrders;
 
   const today = startOfToday();
 
@@ -28,7 +32,7 @@ export default function OrdersList({ orders, vendors, role, onOrderClick, onNewO
   const showTagFilter = channelFilter === "All" || channelFilter === "Wholesale";
   const tagOptions = collectB2BTags(orders);
 
-  const filtered = activeOrders.filter(o => {
+  const filtered = searchable.filter(o => {
     if (channelFilter !== "All" && o.channel !== channelFilter) return false;
     if (showTagFilter && tagFilter !== "All") {
       // Filtering by tag implicitly narrows to B2B — no other channel carries one.
@@ -41,9 +45,9 @@ export default function OrdersList({ orders, vendors, role, onOrderClick, onNewO
         return false;
       }
     }
-    if (search) {
-      const q = search.toLowerCase();
-      const hit = o.customer.name.toLowerCase().includes(q)
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      const hit = (o.customer.name || "").toLowerCase().includes(q)
         || o.id.toLowerCase().includes(q)
         || (o.tag || "").toLowerCase().includes(q);
       if (!hit) return false;
@@ -123,13 +127,14 @@ export default function OrdersList({ orders, vendors, role, onOrderClick, onNewO
           <OrderCardGrid>
             {filtered.map(o => {
               // Same stage / overdue / status rules as the table rows below.
-              const late = daysOverdue(o, today);
+              const isPast = past.has(o);
+              const late = isPast ? 0 : daysOverdue(o, today);
               const ds = delayStatus(o);
               return (
                 <OrderCard key={o.id} order={o} onOpen={() => onOrderClick(o._id)}
                   stageIdx={Math.min(...o.items.map(i => i.stageIndex))}
                   statusKey={late > 0 ? "overdue" : ds === "delayed" ? "delayed" : "on-track"}
-                  late={late} isNew={isNewOrder(o)} />
+                  late={late} isNew={!isPast && isNewOrder(o)} past={isPast} />
               );
             })}
           </OrderCardGrid>
@@ -155,10 +160,11 @@ export default function OrdersList({ orders, vendors, role, onOrderClick, onNewO
               const ds = delayStatus(o);
               // Same overdue rule as the Dashboard (ui.jsx daysOverdue): judged on the current
               // delivery date even if it was rescheduled, so both pages always agree.
-              const late = daysOverdue(o, today);
+              const isPast = past.has(o);
+              const late = isPast ? 0 : daysOverdue(o, today);
               const isOverdue = late > 0;
               const statusKey = isOverdue ? "overdue" : ds === "delayed" ? "delayed" : "on-track";
-              const orderIsNew = isNewOrder(o);
+              const orderIsNew = !isPast && isNewOrder(o);
               return (
                 <tr key={o.id} {...rowLink(orderHref(o._id), () => onOrderClick(o._id))}
                   style={{ cursor: "pointer", background: isOverdue ? "#FCEBEB" : orderIsNew ? "#F0FAF0" : "transparent" }}
@@ -199,7 +205,7 @@ export default function OrdersList({ orders, vendors, role, onOrderClick, onNewO
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", color: "var(--color-text-secondary)" }}>{o.salesperson}</td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)" }}><Badge variant={stageVariant(displayStageIdx)}>{STAGES[displayStageIdx]}</Badge></td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontSize: 12 }}>
-                    <DelayDot status={statusKey} />{isOverdue ? `Overdue \u00b7 ${late}d late` : ds === "delayed" ? "Delayed" : "On track"}
+                    {isPast ? <PastTag order={o} /> : <><DelayDot status={statusKey} />{isOverdue ? `Overdue \u00b7 ${late}d late` : ds === "delayed" ? "Delayed" : "On track"}</>}
                   </td>
                 </tr>
               );
