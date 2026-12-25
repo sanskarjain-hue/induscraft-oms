@@ -398,6 +398,7 @@ div[style*="position: fixed"][style*="rgba(0"]:not(.print-overlay) { animation: 
 .vn-dialog { max-height: calc(100vh - 40px); overflow-y: auto; box-sizing: border-box; }
 .vn-dialog .vn-form { margin-top: 12px; } .vn-dialog .vn-chips { margin-bottom: 0; } .vn-dialog textarea { line-height: 1.5; resize: vertical; }
 .vn-dialog .cm-actions { flex-wrap: wrap; } .vn-dialog a.cm-btn { text-decoration: none; }
+.vn-alerts { border-color: #EF9F27; } .vn-alerts .vn-item { padding: 10px 0; }
 .vn-gap { height: 12px; }
 .vn-small { font-size: 12px; text-align: left; }
 .vn-photos { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

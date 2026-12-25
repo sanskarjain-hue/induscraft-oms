@@ -2,8 +2,8 @@
 import { useState } from "react";
 import { inr } from "./DetailPanel";
 import { formatDeliveryDate, parseDeliveryDate, startOfToday } from "./ui";
-import { ACTIONS, changeItem, customerDateAtRisk, itemKey, withClosed, withDecision, withProblemAmount, withProblemPhoto, withStillWrong } from "./vendorLogic";
-import { AddPhotos, CallVendor, MessageVendor, PhotoRow, showDate } from "./VendorParts";
+import { ACTIONS, changeItem, itemKey, withClosed, withDecision, withProblemAmount, withProblemPhoto, withStillWrong } from "./vendorLogic";
+import { AddPhotos, CallVendor, MessageVendor, PhotoRow, RiskPill, showDate } from "./VendorParts";
 
 const CLOSED = { fixed: "Fixed", accepted: "Kept, with a deduction", allowed: "Let through by admin" };
 const daysOpen = flag => {
@@ -54,7 +54,7 @@ export default function ProblemCard({ order, item, flag, vendor, role, by, onCha
       <div className="vn-tags">
         <span className={`vn-pill ${open ? "red" : "gray"}`}>{flag.type || "Problem"}</span>
         <span className="vn-sub">{open ? `Open ${daysOpen(flag)}` : `${CLOSED[flag.status] || "Noted"}${flag.closedBy ? ` by ${flag.closedBy}` : ""}`}</span>
-        {customerDateAtRisk(item, flag) && <span className="vn-pill amber">Customer's date {showDate(item.currentDelivery)} is at risk</span>}
+        {open && <RiskPill item={item} />}
       </div>
       {showItem && <div className="vn-sub"><b>{item.name}</b> · <button className="vn-link" onClick={() => onOrderClick(order._id)}>{order.id}</button>{vendor && ` · ${vendor.name}`} · found at {flag.stage || "—"}</div>}
       <div className="vn-pdesc">{flag.desc}</div>

@@ -10,7 +10,7 @@ import { STAGES, CHANNELS } from "./data";
 import { OrderCard, OrderCardGrid, ViewToggle, useViewMode } from "./OrderCards";
 import MyStoresPanel from "./StoreManager";
 
-const ATTENTION_ORDER = ["vendor", "raw", "warehouse", "problem", "qcfail"];
+const ATTENTION_ORDER = ["vendor", "raw", "warehouse", "atrisk", "problem", "qcfail"];
 
 export default function Dashboard({ orders, role, onOrderClick, onOpenDeal, onOpenReport }) {
   const [channelFilter, setChannelFilter] = useSticky("home", "channelFilter", "All");

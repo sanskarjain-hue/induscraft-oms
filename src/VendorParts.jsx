@@ -5,7 +5,7 @@ import { CHANNELS } from "./data";
 import { waLink } from "./waTemplates";
 import { useUploads, PendingTiles } from "./useUploads";
 import { LANGS, MESSAGES, langOf, vendorMessage } from "./vendorMessages";
-import { PROBLEM_TYPES, openProblems, statusLabel } from "./vendorLogic";
+import { PROBLEM_TYPES, deliveryRisk, openProblems, statusLabel } from "./vendorLogic";
 
 export const showDate = v => { const d = parseDeliveryDate(v); return d ? formatDeliveryDate(d) : "—"; };
 const TONES = { red: ["#FCEBEB", "#791F1F"], amber: ["#FAEEDA", "#633806"], green: ["#EAF3DE", "#27500A"], gray: ["#F1EFE8", "#444441"] };
@@ -13,6 +13,13 @@ const TONES = { red: ["#FCEBEB", "#791F1F"], amber: ["#FAEEDA", "#633806"], gree
 export function StatusPill({ status }) {
   const { text, tone } = statusLabel(status);
   return <span className="vn-pill" style={{ background: TONES[tone][0], color: TONES[tone][1] }}>{text}</span>;
+}
+
+/** Says when the customer's date is at risk, and whether the customer knows. */
+export function RiskPill({ item }) {
+  const risk = deliveryRisk(item);
+  if (!risk) return null;
+  return <span className="vn-pill amber">Customer's date {showDate(item.currentDelivery)} at risk{risk.told ? ` · customer told${risk.told.by ? ` by ${risk.told.by}` : ""}` : ""}</span>;
 }
 
 export function Thumb({ item, size = 48 }) {

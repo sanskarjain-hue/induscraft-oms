@@ -5,6 +5,15 @@
 
 const SALES = [
   {
+    id: "2026-12-25-date-at-risk",
+    date: "25 Dec 2026",
+    title: "Know early when a delivery may be late",
+    items: [
+      { icon: "ti-alert-triangle", title: "Deliveries that may be late", text: "Home and Targets now list your orders where the workshop date is too close to the customer's delivery date, with a red count on Home. Message the customer from there, then tap Customer told. The order comes back only if the date moves later again." },
+      { icon: "ti-hand-stop", title: "Items on hold", text: "When an item has a problem, the order shows what it is and who is fixing it. It can't move on until it is fixed." },
+    ],
+  },
+  {
     id: "2026-12-18-layout-quotes",
     date: "18 Dec 2026",
     title: "Photo cards, Quotes page and WhatsApp reminders",

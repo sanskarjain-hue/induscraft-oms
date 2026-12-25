@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { deliveryRisk } from "./vendorLogic"; // vendorLogic uses the date helpers here; both only inside functions
 
 export function Badge({ children, variant = "gray" }) {
   const styles = {
@@ -437,6 +438,7 @@ export const ATTENTION_TYPES = {
   vendor:    { chip: "No vendor",    who: "Admin" },
   raw:       { chip: "Raw photos",   who: "QC / salesperson" },
   warehouse: { chip: "At warehouse", who: "Salesperson / admin" },
+  atrisk:    { chip: "Date at risk", who: "Salesperson" },
   problem:   { chip: "Problem open", who: "Operations / admin" },
   qcfail:    { chip: "QC failed",    who: "Admin" },
 };
@@ -459,6 +461,8 @@ export function getOrderAttention(order) {
       add("raw", hasPhotos ? "Raw photos awaiting approval" : "Raw photos awaiting upload", item);
     }
     if (s === 7) add("warehouse", "At warehouse, awaiting customer", item);
+    const risk = deliveryRisk(item);
+    if (risk && !risk.told) add("atrisk", "Tell the customer: date at risk", item);
     const problems = (item.flags || []).filter(f => f.status);
     if (problems.some(f => f.status === "open")) add("problem", "Problem being fixed", item);
     else if (item.qcStatus === "fail" && s < 8 && !problems.length) add("qcfail", "QC failed", item);

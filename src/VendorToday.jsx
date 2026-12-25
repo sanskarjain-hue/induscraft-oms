@@ -5,8 +5,8 @@ import { inr } from "./DetailPanel";
 import { STAGES } from "./data";
 import { useSticky } from "./sticky";
 import { suggestVendorForItem } from "./vendorSuggest";
-import { afterCustomerDate, changeItem, itemKey, missedCalls, todayLists, withCall, withCheckedOk, withProblem, withStillWrong, withVendor, vendorFixes } from "./vendorLogic";
-import { CallVendor, MessageVendor, ProblemForm, StoreSelect, Thumb, showDate } from "./VendorParts";
+import { changeItem, itemKey, missedCalls, todayLists, withCall, withCheckedOk, withProblem, withStillWrong, withVendor, vendorFixes } from "./vendorLogic";
+import { CallVendor, MessageVendor, ProblemForm, RiskPill, StoreSelect, Thumb, showDate } from "./VendorParts";
 
 const SAID = { ontrack: "On track", newdate: "New date", ready: "Ready" };
 const rowKey = r => `${r.order._id}-${itemKey(r.item)}`;
@@ -59,7 +59,7 @@ function CallRow({ row, onCall, onProblem, onOrderClick }) {
         <span className={`vn-pill ${row.reason.tone}`}>{row.reason.text}</span>
         {missed > 0 && <span className="vn-sub">No answer {missed === 1 ? "once" : `${missed} times`}</span>}
         {(row.item.dateMoves || []).length > 0 && <span className="vn-sub">Date moved {row.item.dateMoves.length === 1 ? "once" : `${row.item.dateMoves.length} times`}</span>}
-        {afterCustomerDate(row.item, row.due) && <span className="vn-pill amber">After the customer's date</span>}
+        <RiskPill item={row.item} />
       </ItemInfo>
       <div className="vn-actions">
         {date === null ? <>
@@ -150,7 +150,7 @@ export default function VendorToday({ orders, vendors, role, currentUser, undeci
           const s = suggestVendorForItem(r.item, r.order.id, orders, vendors);
           return (
             <div key={rowKey(r)} className="vn-row" data-testid="assign-row">
-              <ItemInfo row={r} onOrderClick={onOrderClick} />
+              <ItemInfo row={r} onOrderClick={onOrderClick}><RiskPill item={r.item} /></ItemInfo>
               <div className="vn-actions">
                 {s && <button className="vn-btn good" onClick={() => save(r, i => withVendor(i, s.vendorId, s.cost ? { vendorCost: s.cost } : {}), "Vendor assignment")}>Use {s.vendor.name}{role === "admin" && s.cost ? ` at ${inr(s.cost)}` : ""}</button>}
                 <select className="vn-input" aria-label={`Vendor for ${r.item.name}`} value="" onChange={e => { const id = e.target.value; if (id) save(r, i => withVendor(i, id), "Vendor assignment"); }}>

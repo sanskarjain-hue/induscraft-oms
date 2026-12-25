@@ -9,6 +9,8 @@ import OrderDetail from "./OrderDetail";
 import { AfterSales, Reports } from "./Sections";
 import VendorToday from "./VendorToday";
 import VendorProblems, { undecidedProblems } from "./VendorProblems";
+import DeliveryAlerts from "./DeliveryAlerts";
+import { customersToTell } from "./vendorLogic";
 import VendorOrders from "./VendorOrders";
 import VendorDirectory from "./VendorDirectory";
 import PastOrders from "./PastOrders";
@@ -333,6 +335,9 @@ export default function App() {
 
   const undecided = useMemo(() => (canSeeVendorPages ? undecidedProblems(allOrders) : 0), [canSeeVendorPages, allOrders]);
 
+  // Own orders whose customer should hear that the date is at risk (red count on Home, panel on Home and Targets).
+  const toTell = useMemo(() => (role === "admin" || role === "sales" ? customersToTell(allOrders, currentUser?.name) : []), [role, allOrders, currentUser?.name]);
+
   // Where Back on an order goes: the page the order was opened from (Home, Business, a vendor…),
   // which still has its filters (see sticky.js). Opened from the Orders list itself -> the list.
   const [returnTo, setReturnTo] = useState(null);
@@ -501,7 +506,7 @@ export default function App() {
               <div className="app-nav-brand" style={{ fontSize: 15, fontWeight: 600, color: "var(--color-text-primary)", letterSpacing: "-0.3px" }}>
                 <span style={{ color: "#C0392B", fontWeight: 600 }}>Induscraft</span> <span style={{ color: "var(--color-text-secondary)", fontWeight: 400, fontSize: 13 }}>OMS</span>
               </div>
-              <NavMenu role={role} page={page} onNavigate={p => { if (p === "dailyreport") setReportChannel("all"); if (p === "vendors") setSelectedVendorId(null); navigate(p); }} badges={{ pipeline: nudgeCount, vendorproblems: undecided }} />
+              <NavMenu role={role} page={page} onNavigate={p => { if (p === "dailyreport") setReportChannel("all"); if (p === "vendors") setSelectedVendorId(null); navigate(p); }} badges={{ pipeline: nudgeCount, vendorproblems: undecided, dashboard: toTell.length }} />
             </div>
             <div className="app-nav-right" style={{ display: "flex", alignItems: "center", gap: 10 }}>
               {loading && <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>Loading...</div>}
@@ -602,6 +607,9 @@ export default function App() {
               </>
             ) : (
             <div key={page + (selectedOrderId ? ":detail" : "")} className="page-fade">
+            {(page === "dashboard" || page === "sales") && toTell.length > 0 && (
+              <DeliveryAlerts rows={toTell} by={currentUser?.name || ""} onUpdateOrder={handleUpdateOrder} onOrderClick={id => navigate("orders", id)} />
+            )}
             {page === "dashboard" && <Dashboard orders={allOrders} role={role} onOrderClick={(id) => navigate("orders", id)}
               onOpenDeal={openDeal} onOpenReport={ch => { setReportChannel(ch || "all"); navigate("dailyreport"); }} />}
             {page === "orders" && !selectedOrderId && (

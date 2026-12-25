@@ -148,18 +148,44 @@ export function trackedProblems(orders) {
   return out.sort((a, b) => String(a.flag.date || "").localeCompare(String(b.flag.date || "")));
 }
 
-/** Will the fix come too late for the customer's date, or has that date passed? */
-export function customerDateAtRisk(item, flag, today = startOfToday()) {
+// ── The customer's date ──
+/** Days we need after the vendor finishes, for finishing, QC and delivery. */
+export const DAYS_AFTER_VENDOR = 7;
+/**
+ * Is the customer's delivery date at risk because of the vendor, or a problem being fixed? Returns null, or
+ * { due, delivery, told }: due is the date promised for the item or its fix ("" when there is none), and told
+ * is who told the customer about it. A later promised date after that counts as news, so told is empty again.
+ * Dates that passed more than a week ago are left to the Overdue lists.
+ */
+export function deliveryRisk(item, today = startOfToday()) {
+  const problems = openProblems(item);
+  if ((item.stageIndex || 0) >= 8 || (!problems.length && (item.inStock || vendorDone(item)))) return null;
   const delivery = parseDeliveryDate(item.currentDelivery);
-  if (!delivery || flag.status !== "open") return false;
-  const fix = parseDeliveryDate(flag.fixBy);
-  return delivery <= (fix && fix > today ? fix : today);
+  if (!delivery || (today - delivery) / DAY > 7) return null;
+  const due = [vendorDone(item) ? "" : item.committedDate || "", ...problems.map(f => f.fixBy || "")].sort().pop();
+  const promised = parseDeliveryDate(due);
+  const ready = promised && promised > today ? promised : today;
+  if ((delivery - ready) / DAY >= DAYS_AFTER_VENDOR) return null;
+  const told = item.customerTold && item.customerTold.at && (item.customerTold.due || "") >= due ? item.customerTold : null;
+  return { due, delivery, told };
 }
+export const withCustomerTold = (item, by) => {
+  const risk = deliveryRisk(item);
+  return risk ? { ...item, customerTold: { due: risk.due, by: by || "", at: now() } } : item;
+};
 
-/** Has the vendor promised a date later than the customer's delivery date? */
-export function afterCustomerDate(item, due) {
-  const promised = parseDeliveryDate(due), delivery = parseDeliveryDate(item.currentDelivery);
-  return !!promised && !!delivery && promised > delivery;
+/** A salesperson's own orders whose customer still has to be told: [{ order, items: [{ item, risk }] }], nearest date first. */
+export function customersToTell(orders, name) {
+  const me = String(name || "").trim().toLowerCase();
+  const out = [];
+  if (!me) return out;
+  for (const order of orders) {
+    if (order.status === "archived" || String(order.salesperson || "").trim().toLowerCase() !== me) continue;
+    const items = (order.items || []).map(item => ({ item, risk: deliveryRisk(item) })).filter(r => r.risk && !r.risk.told);
+    if (items.length) out.push({ order, items });
+  }
+  const first = r => Math.min(...r.items.map(i => i.risk.delivery));
+  return out.sort((a, b) => first(a) - first(b));
 }
 
 // ── Today's list ──
