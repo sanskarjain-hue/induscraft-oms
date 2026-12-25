@@ -10,6 +10,7 @@ import { inr } from "./quoteMath";
 import { channelsFor } from "./data";
 import { channelLabel } from "./ui";
 import { useSticky } from "./sticky";
+import { Go, orderHref } from "./links";
 
 const STATUSES = ["All", "Draft", "Sent", "Accepted", "Lost"];
 const BTN = { fontSize: 11, padding: "4px 10px", borderRadius: 7, border: "0.5px solid var(--color-border-secondary)", background: "transparent", color: "var(--color-text-primary)", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" };
@@ -137,7 +138,7 @@ export default function Quotes({ currentUser, role, onCreateOrder, onOpenOrder }
                       <button onClick={() => setPrinting(x)} style={BTN}><i className="ti ti-printer" style={{ fontSize: 12, marginRight: 3 }} />Print</button>
                       <button onClick={() => duplicate(x)} disabled={busy === x._id} style={BTN}>Duplicate</button>
                       {x.orderId ? (
-                        <button onClick={() => onOpenOrder(x.orderId)} style={{ ...BTN, color: "#27500A" }}><i className="ti ti-link" style={{ fontSize: 12, marginRight: 3 }} />Order {x.orderId}</button>
+                        <Go to={orderHref(x.orderId)} onGo={() => onOpenOrder(x.orderId)} style={{ ...BTN, color: "#27500A" }}><i className="ti ti-link" style={{ fontSize: 12, marginRight: 3 }} />Order {x.orderId}</Go>
                       ) : items.length > 0 && (
                         <button onClick={() => setConverting(x)} style={{ ...BTN, border: "0.5px solid #97C459", background: "#EAF3DE", color: "#27500A", fontWeight: 600 }}>Convert to order</button>
                       )}

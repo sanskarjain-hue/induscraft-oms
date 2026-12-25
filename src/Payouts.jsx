@@ -3,6 +3,7 @@ import * as api from "./api";
 import PersonOrders from "./PersonOrders";
 import { Drill, DetailPanel } from "./DetailPanel";
 import { useSticky } from "./sticky";
+import { orderHref } from "./links";
 
 const inr = n => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
 const plural = (n, one, many) => (n === 1 ? one : many);
@@ -245,7 +246,7 @@ export default function Payouts({ onOrderClick }) {
         return (
           <DetailPanel title={`${TITLES[drill.what]}${person ? `: ${person.name}` : ""}`} subtitle={monthLabel(data.month)}
             columns={drill.what === "paid" ? PAID_COLS : ORDER_COLS} unit={drill.what === "paid" ? ["payment", "payments"] : ["order", "orders"]}
-            rows={drillRows(data, drill.what, drill.personKey)} onRowClick={r => onOrderClick && r.id && onOrderClick(r.id)} onClose={closeDrill}
+            rows={drillRows(data, drill.what, drill.personKey)} onRowClick={r => onOrderClick && r.id && onOrderClick(r.id)} rowHref={r => (r.id ? orderHref(r.id) : null)} onClose={closeDrill}
             note={drill.what === "held" ? "Flagged for review. Clear the flag from the person's orders to make it payable." : drill.what === "paid" ? null : "Click an order to open it."}
             empty="Nothing here this month." />
         );

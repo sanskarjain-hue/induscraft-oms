@@ -2,6 +2,7 @@
 import { useMemo, useRef, useState } from "react";
 import { StatCard, SectionTitle } from "./ui";
 import { Drill, inr } from "./DetailPanel";
+import { Go, orderHref, pageHref, vendorHref } from "./links";
 import { useSticky } from "./sticky";
 import { isOpenRow, vendorProblems, vendorStats } from "./vendorLogic";
 import { CallVendor, MessageVendor, showDate } from "./VendorParts";
@@ -134,7 +135,7 @@ function Profile({ vendor, orders, role, onBack, onOrderClick, onSave }) {
   const facts = [vendor.contact, vendor.phone, vendor.location, vendor.email].filter(Boolean);
   return (
     <div>
-      <button className="vn-link vn-back" onClick={onBack}><i className="ti ti-arrow-left" aria-hidden="true" /> All vendors</button>
+      <Go className="vn-link vn-back" to={pageHref("vendors")} onGo={onBack}><i className="ti ti-arrow-left" aria-hidden="true" /> All vendors</Go>
       {editing ? <VendorForm vendor={vendor} onSave={data => onSave(vendor.id, data)} onClose={() => setEditing(false)} /> : (
         <div className="vn-card vn-profile">
           <Initials vendor={vendor} size={48} />
@@ -168,7 +169,7 @@ function Profile({ vendor, orders, role, onBack, onOrderClick, onSave }) {
       {problems.length === 0 ? <div className="vn-sub">No problems logged.</div> : problems.map(({ order, item, flag }, n) => (
         <div key={n} className="vn-problem">
           <span className="vn-pill" style={{ background: "#FCEBEB", color: "#791F1F" }}>{flag.type || "Problem"}</span>
-          <div>{flag.desc}{flag.status && <b> · {flag.status === "open" ? "Open" : "Closed"}</b>}{showCost && Number(flag.amount) > 0 && ` · ${inr(flag.amount)}`}<div className="vn-sub"><button className="vn-link" onClick={() => onOrderClick(order._id)}>{order.id}</button> · {item.name} · {[flag.stage, showDate(flag.date), flag.by].filter(x => x && x !== "—").join(" · ")}</div></div>
+          <div>{flag.desc}{flag.status && <b> · {flag.status === "open" ? "Open" : "Closed"}</b>}{showCost && Number(flag.amount) > 0 && ` · ${inr(flag.amount)}`}<div className="vn-sub"><Go className="vn-link" to={orderHref(order._id)} onGo={() => onOrderClick(order._id)}>{order.id}</Go> · {item.name} · {[flag.stage, showDate(flag.date), flag.by].filter(x => x && x !== "—").join(" · ")}</div></div>
         </div>
       ))}
     </div>
@@ -202,7 +203,7 @@ export default function VendorDirectory({ vendors, orders, role, selectedVendorI
       </div>
       <div className="vn-list">
         {shown.map(({ v, s }) => (
-          <button key={v.id} className="vn-row vn-vendor" onClick={() => onVendorSelect(v.id)}>
+          <Go key={v.id} className="vn-row vn-vendor" to={vendorHref(v.id)} onGo={() => onVendorSelect(v.id)}>
             <Initials vendor={v} />
             <div className="vn-main">
               <div className="vn-name">{v.name} <Rating stats={s} /></div>
@@ -215,7 +216,7 @@ export default function VendorDirectory({ vendors, orders, role, selectedVendorI
               <span><small>Problems</small>{s.problems}</span>
               {role === "admin" && <span><small>Total cost</small>{inr(s.billed)}</span>}
             </div>
-          </button>
+          </Go>
         ))}
         {shown.length === 0 && <div className="vn-empty">{vendors.length ? "No vendor matches." : "No vendors yet."}</div>}
       </div>

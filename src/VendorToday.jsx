@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { channelLabel, SectionTitle } from "./ui";
 import { inr } from "./DetailPanel";
+import { Go, orderHref, vendorHref } from "./links";
 import { STAGES } from "./data";
 import { useSticky } from "./sticky";
 import { suggestVendorForItem } from "./vendorSuggest";
@@ -41,7 +42,7 @@ function ItemInfo({ row, onOrderClick, children }) {
       <Thumb item={item} size={56} />
       <div className="vn-main">
         <div className="vn-name">{item.name || "Item"}{(Number(item.qty) || 1) > 1 && ` × ${item.qty}`}</div>
-        <div className="vn-sub"><button className="vn-link" onClick={() => onOrderClick(order._id)}>{order.id}</button> · {channelLabel(order.channel)}{row.due && ` · promised ${showDate(row.due)}`}</div>
+        <div className="vn-sub"><Go className="vn-link" to={orderHref(order._id)} onGo={() => onOrderClick(order._id)}>{order.id}</Go> · {channelLabel(order.channel)}{row.due && ` · promised ${showDate(row.due)}`}</div>
         {children && <div className="vn-tags">{children}</div>}
       </div>
     </>
@@ -92,7 +93,7 @@ export default function VendorToday({ orders, vendors, role, currentUser, undeci
     const label = result === "noanswer" ? "Vendor call: no answer" : `Vendor call: ${SAID[result].toLowerCase()}`;
     for (const [id, keys] of perOrder) onUpdateOrder(changeItem(keys, i => withCall(i, result, { by, date }), label), id);
   }
-  const vendorName = g => (g.vendor ? <button className="vn-toggle" onClick={() => onVendorClick(g.vendor.id)}>{g.vendor.name}</button> : <span className="vn-toggle">Vendor no longer in the list</span>);
+  const vendorName = g => (g.vendor ? <Go className="vn-toggle" to={vendorHref(g.vendor.id)} onGo={() => onVendorClick(g.vendor.id)}>{g.vendor.name}</Go> : <span className="vn-toggle">Vendor no longer in the list</span>);
 
   return (
     <div>
@@ -166,7 +167,7 @@ export default function VendorToday({ orders, vendors, role, currentUser, undeci
 
       {lists.called.length > 0 && (
         <details className="vn-log"><summary>Spoken to today ({lists.called.length})</summary>
-          {lists.called.map(r => <div key={rowKey(r)} className="vn-sub"><button className="vn-link" onClick={() => onOrderClick(r.order._id)}>{r.order.id}</button> · {r.item.name} · {SAID[r.call.result]}{r.due && `, ${showDate(r.due)}`}{r.call.by && ` · ${r.call.by}`}</div>)}
+          {lists.called.map(r => <div key={rowKey(r)} className="vn-sub"><Go className="vn-link" to={orderHref(r.order._id)} onGo={() => onOrderClick(r.order._id)}>{r.order.id}</Go> · {r.item.name} · {SAID[r.call.result]}{r.due && `, ${showDate(r.due)}`}{r.call.by && ` · ${r.call.by}`}</div>)}
         </details>
       )}
       {problem && <ProblemForm item={problem.item} onClose={() => setProblem(null)} onSave={p => {

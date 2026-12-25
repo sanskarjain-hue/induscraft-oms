@@ -1,6 +1,7 @@
 // One problem and its next step. Used on Vendors > Problems and on the order tracker.
 import { useState } from "react";
 import { inr } from "./DetailPanel";
+import { Go, orderHref } from "./links";
 import { formatDeliveryDate, parseDeliveryDate, startOfToday } from "./ui";
 import { ACTIONS, changeItem, itemKey, withClosed, withDecision, withProblemAmount, withProblemPhoto, withStillWrong } from "./vendorLogic";
 import { AddPhotos, CallVendor, MessageVendor, PhotoRow, RiskPill, showDate } from "./VendorParts";
@@ -56,7 +57,7 @@ export default function ProblemCard({ order, item, flag, vendor, role, by, onCha
         <span className="vn-sub">{open ? `Open ${daysOpen(flag)}` : `${CLOSED[flag.status] || "Noted"}${flag.closedBy ? ` by ${flag.closedBy}` : ""}`}</span>
         {open && <RiskPill item={item} />}
       </div>
-      {showItem && <div className="vn-sub"><b>{item.name}</b> · <button className="vn-link" onClick={() => onOrderClick(order._id)}>{order.id}</button>{vendor && ` · ${vendor.name}`} · found at {flag.stage || "—"}</div>}
+      {showItem && <div className="vn-sub"><b>{item.name}</b> · <Go className="vn-link" to={orderHref(order._id)} onGo={() => onOrderClick(order._id)}>{order.id}</Go>{vendor && ` · ${vendor.name}`} · found at {flag.stage || "—"}</div>}
       <div className="vn-pdesc">{flag.desc}</div>
       {(open || (flag.photoFiles || []).length > 0) && (
         <div className="vn-photos"><PhotoRow photos={flag.photoFiles || []} />{open && canCheck && <AddPhotos onPhoto={p => onChange(changeItem(itemKey(item), i => withProblemPhoto(i, flag, p), "Problem photo"))} />}</div>

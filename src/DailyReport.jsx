@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import * as api from "./api";
+import { Go, orderHref } from "./links";
 
 // Daily report: today's (IST) enquiries, payments and booked orders for one store channel, as
 // WhatsApp-ready text. The server decides which channels this person may pick (a sales user only
@@ -211,6 +212,6 @@ export default function DailyReport({ onOrderClick, initialChannel = "all" }) {
 function OrderLink({ id, onOrderClick }) {
   if (!onOrderClick) return <span>{id}</span>;
   return (
-    <button onClick={() => onOrderClick(id)} style={{ border: "none", background: "none", padding: 0, color: "#185FA5", cursor: "pointer", fontFamily: "inherit", fontSize: "inherit" }}>{id}</button>
+    <Go to={orderHref(id)} onGo={() => onOrderClick(id)} style={{ color: "#185FA5" }}>{id}</Go>
   );
 }

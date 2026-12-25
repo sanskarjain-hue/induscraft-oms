@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Go, pageHref } from "./links";
 
 // The top-bar tabs, grouped. Each group is a button that slides open a small menu:
 // it opens on hover with a mouse, and on tap or click everywhere else. Page ids are
@@ -57,6 +58,8 @@ export function groupsFor(role) {
     .filter(g => g.items.length > 0);
 }
 
+export const canOpenPage = (role, id) => groupsFor(role).some(g => g.items.some(i => i.id === id));
+
 export function pageLabel(id) {
   for (const g of NAV_GROUPS) for (const i of g.items) if (i.id === id) return i.label;
   return null;
@@ -75,7 +78,7 @@ function Group({ group, page, open, onOpen, onClose, onNavigate, alignEnd, badge
   useEffect(() => () => clearTimeout(leaveTimer.current), []);
   useEffect(() => { if (!open) via.current = null; }, [open]);
 
-  const items = () => Array.from(listRef.current?.querySelectorAll("button") || []);
+  const items = () => Array.from(listRef.current?.querySelectorAll("a") || []);
   const focusItem = idx => { const all = items(); if (all.length) all[(idx + all.length) % all.length].focus(); };
 
   function enter(e) {
@@ -125,13 +128,13 @@ function Group({ group, page, open, onOpen, onClose, onNavigate, alignEnd, badge
       <ul id={menuId} ref={listRef} className={`navg-menu${alignEnd ? " end" : ""}`} onKeyDown={listKey} aria-label={group.label}>
         {group.items.map((it, n) => (
           <li key={it.id} style={{ "--i": n }}>
-            <button type="button" className={`navg-item${it.id === page ? " current" : ""}`} tabIndex={open ? 0 : -1}
+            <Go to={pageHref(it.id)} className={`navg-item${it.id === page ? " current" : ""}`} tabIndex={open ? 0 : -1}
               aria-current={it.id === page ? "page" : undefined}
-              onClick={() => { onClose(); onNavigate(it.id); }}>
+              onGo={() => { onClose(); onNavigate(it.id); }}>
               <i className={`ti ${it.icon}`} aria-hidden="true" />
               <span>{it.label}</span>
               {Number(badges[it.id]) > 0 && <span className="nav-badge" aria-label={`${badges[it.id]} to follow up`}>{badges[it.id] > 99 ? "99+" : badges[it.id]}</span>}
-            </button>
+            </Go>
           </li>
         ))}
       </ul>
@@ -158,10 +161,10 @@ export default function NavMenu({ role, page, onNavigate, badges }) {
     return (
       <div className="app-nav-links navflat" ref={wrap}>
         {groups[0].items.map(it => (
-          <button key={it.id} type="button" className={`navflat-tab${it.id === page ? " current" : ""}`}
-            aria-current={it.id === page ? "page" : undefined} onClick={() => onNavigate(it.id)}>
+          <Go key={it.id} to={pageHref(it.id)} className={`navflat-tab${it.id === page ? " current" : ""}`}
+            aria-current={it.id === page ? "page" : undefined} onGo={() => onNavigate(it.id)}>
             <i className={`ti ${it.icon} nav-ico`} aria-hidden="true" /><span>{it.label}</span>
-          </button>
+          </Go>
         ))}
       </div>
     );

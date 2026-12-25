@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useSticky } from "./sticky";
 import { Badge, channelVariant, stageVariant, formatCurrency, isPastOrder, channelLabel } from "./ui";
 import { STAGES, CHANNELS } from "./data";
+import { Go, orderHref, rowLink } from "./links";
 
 export default function PastOrders({ orders, role, onOrderClick, onUpdate }) {
   const [channelFilter, setChannelFilter] = useSticky("archive", "channelFilter", "All");
@@ -56,11 +57,11 @@ export default function PastOrders({ orders, role, onOrderClick, onUpdate }) {
             {filtered.map(o => {
               const isArchived = o.status === "archived";
               return (
-                <tr key={o.id} onClick={() => onOrderClick(o.id)}
+                <tr key={o.id} {...rowLink(orderHref(o._id), () => onOrderClick(o._id))}
                   style={{ cursor: "pointer", opacity: isArchived ? 0.7 : 1 }}
                   onMouseEnter={e => e.currentTarget.style.background = "var(--color-background-secondary)"}
                   onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
-                  <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontWeight: 500, color: "var(--color-text-info)" }}>{o.id}</td>
+                  <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontWeight: 500, color: "var(--color-text-info)" }}><Go to={orderHref(o._id)} onGo={() => onOrderClick(o._id)}>{o.id}</Go></td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", color: "var(--color-text-secondary)" }}>{o.date}</td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>{o.customer.name}</td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>

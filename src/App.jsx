@@ -22,9 +22,10 @@ import Payouts from "./Payouts";
 import Overview from "./Overview";
 import DailyReport from "./DailyReport";
 import WhatsNew from "./WhatsNew";
-import NavMenu from "./NavMenu";
+import NavMenu, { canOpenPage, pageLabel } from "./NavMenu";
+import { hrefOf, parseHref } from "./links";
 import { ConfirmHost, confirmAsync, PageSkeleton } from "./ui";
-import { clearSticky, openWith, putOnce } from "./sticky";
+import { clearSticky, openWith } from "./sticky";
 
 
 // Reports and After-sales are not finished, so they have no tab (see NAV_GROUPS in NavMenu.jsx).
@@ -124,14 +125,23 @@ function landingPage(user) {
   return Array.isArray(user.manages) && user.manages.length ? "dashboard" : "sales";
 }
 
+// Where a signed-in person starts: the page, order, vendor or lead in the address, if there is
+// one their role can open, otherwise their usual first page.
+function startRoute(user) {
+  const asked = parseHref(window.location.hash);
+  return asked && canOpenPage(user?.role, asked.page) ? asked : { page: landingPage(user), id: null };
+}
+
 export default function App() {
+  const [start] = useState(() => startRoute(api.getStoredUser()));
   // Operations land on the vendors to call today. Salespeople land on their commission meter; everyone else, and a salesperson who manages a
   // store, on the dashboard (Home), where the "My stores" panel is.
-  const [page, setPage] = useState(() => landingPage(api.getStoredUser()));
+  const [page, setPage] = useState(start.page);
   const [reportChannel, setReportChannel] = useState("all");
-  const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [selectedOrderId, setSelectedOrderId] = useState(start.page === "orders" ? start.id : null);
   const [prefillOrder, setPrefillOrder] = useState(null);
-  const [selectedVendorId, setSelectedVendorId] = useState(null);
+  const [selectedVendorId, setSelectedVendorId] = useState(start.page === "vendors" ? start.id : null);
+  const [selectedLeadId, setSelectedLeadId] = useState(start.page === "pipeline" ? start.id : null);
   const [currentUser, setCurrentUser] = useState(() => api.getStoredUser());
 
   // Data state
@@ -340,15 +350,14 @@ export default function App() {
 
   // Where Back on an order goes: the page the order was opened from (Home, Business, a vendor…),
   // which still has its filters (see sticky.js). Opened from the Orders list itself -> the list.
-  const [returnTo, setReturnTo] = useState(null);
+  const [returnTo, setReturnTo] = useState(() => window.history.state?.returnTo || null);
 
   function navigate(p, orderId = null, vendorId = null) {
     setReturnTo(orderId && page !== "orders" ? page : null);
     setPage(p);
-    if (orderId) {
-      const match = allOrders.find(o => o.id === orderId || o._id === orderId);
-      setSelectedOrderId(match ? match._id : orderId);
-    }
+    const match = orderId && allOrders.find(o => o.id === orderId || o._id === orderId);
+    setSelectedOrderId(match ? match._id : orderId);
+    setSelectedLeadId(null);
     if (vendorId) setSelectedVendorId(vendorId);
   }
 
@@ -359,8 +368,8 @@ export default function App() {
   }
   // Open one deal in Leads (from a list of deals behind a figure).
   function openDeal(dealId) {
-    putOnce("leads", "openDealId", dealId);
     navigate("pipeline");
+    setSelectedLeadId(dealId);
   }
   function backFromOrder() {
     setSelectedOrderId(null);
@@ -368,6 +377,51 @@ export default function App() {
   }
 
   const selectedOrder = allOrders.find(o => o._id === selectedOrderId || o.id === selectedOrderId);
+
+  // ── THE ADDRESS BAR (see links.jsx) ────────────────────────
+  // The screen decides the address: moving to another page, order, vendor or lead adds a step to
+  // the browser's history. Back / Forward go the other way: the address decides the screen.
+  const replaceStep = useRef(true); // the next address change corrects this step instead of adding one
+  const openId = { orders: selectedOrderId, vendors: selectedVendorId, pipeline: selectedLeadId }[page] || null;
+
+  function showRoute({ page: p, id }) {
+    replaceStep.current = true;
+    setReturnTo(window.history.state?.returnTo || null);
+    setPage(p);
+    setSelectedOrderId(p === "orders" ? id : null);
+    setSelectedVendorId(p === "vendors" ? id : null);
+    setSelectedLeadId(p === "pipeline" ? id : null);
+  }
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const to = hrefOf({ page, id: openId });
+    if (to !== window.location.hash) {
+      window.history[replaceStep.current ? "replaceState" : "pushState"]({ returnTo }, "", to);
+    }
+    replaceStep.current = false;
+  }, [currentUser, page, openId]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const onStep = () => showRoute(startRoute(currentUser));
+    window.addEventListener("popstate", onStep);
+    return () => window.removeEventListener("popstate", onStep);
+  }, [currentUser]);
+
+  // An address may hold the order ID people know (BL-951). Switch to the internal id once the
+  // orders are in, so the order stays open even if its ID is then changed.
+  const realOrderId = selectedOrder?._id;
+  useEffect(() => {
+    if (!realOrderId || realOrderId === selectedOrderId) return;
+    replaceStep.current = true;
+    setSelectedOrderId(realOrderId);
+  }, [realOrderId, selectedOrderId]);
+
+  // Name the browser tab after what it shows, so several open tabs can be told apart.
+  const openVendor = page === "vendors" && selectedVendorId && allVendors.find(v => String(v.id) === String(selectedVendorId));
+  const tabName = !currentUser ? null : page === "orders" && selectedOrder ? selectedOrder.id : openVendor ? openVendor.name : pageLabel(page);
+  useEffect(() => { document.title = tabName ? `${tabName} · Induscraft OMS` : "Induscraft OMS"; }, [tabName]);
 
   // ── ORDER EDITS ────────────────────────────────────────────
   // `arg` is either a full updated order object (what most call sites build), or a
@@ -479,6 +533,8 @@ export default function App() {
     }
     api.logout();
     clearSticky();
+    // After an expired session the address stays, so signing in again returns to the same place.
+    if (!sessionExpired) window.history.replaceState(null, "", window.location.pathname + window.location.search);
     setCurrentUser(null);
     setSessionExpired(false);
     queue.reset();
@@ -488,17 +544,18 @@ export default function App() {
     setPage("dashboard");
     setSelectedOrderId(null);
     setSelectedVendorId(null);
+    setSelectedLeadId(null);
   }
 
   // First load only: nothing to show yet, so show placeholders instead of an empty table
-  const showSkeleton = loading && allOrders.length === 0 && !error && !selectedOrderId &&
+  const showSkeleton = loading && allOrders.length === 0 && !error &&
     (page === "dashboard" || page === "orders" || page === "pastorders");
 
   return (
     <div style={{ minHeight: "100vh", background: "var(--color-background-tertiary)", fontFamily: "'DM Sans', sans-serif" }}>
       <ConfirmHost />
       {!currentUser ? (
-        <LoginScreen onLogin={user => { setCurrentUser(user); setPage(landingPage(user)); }} serverSlow={serverSlow} />
+        <LoginScreen onLogin={user => { setCurrentUser(user); showRoute(startRoute(user)); }} serverSlow={serverSlow} />
       ) : (
         <>
           <nav className="app-nav" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 24px", height: 52, borderBottom: "0.5px solid var(--color-border-tertiary)", background: "var(--color-background-primary)", position: "sticky", top: 0, zIndex: 100 }}>
@@ -606,7 +663,7 @@ export default function App() {
                 <PageSkeleton />
               </>
             ) : (
-            <div key={page + (selectedOrderId ? ":detail" : "")} className="page-fade">
+            <div key={page + (selectedOrderId ? `:${realOrderId || selectedOrderId}` : "")} className="page-fade">
             {(page === "dashboard" || page === "sales") && toTell.length > 0 && (
               <DeliveryAlerts rows={toTell} by={currentUser?.name || ""} onUpdateOrder={handleUpdateOrder} onOrderClick={id => navigate("orders", id)} />
             )}
@@ -617,7 +674,7 @@ export default function App() {
                 onOrderClick={(id) => navigate("orders", id)}
                 onNewOrder={handleNewOrder} prefill={prefillOrder} onPrefillUsed={() => setPrefillOrder(null)} currentUser={currentUser} />
             )}
-            {page === "orders" && selectedOrderId && !selectedOrder && !loading && (
+            {page === "orders" && selectedOrderId && !selectedOrder && !loading && lastLoaded && (
               <div style={{ padding: "40px 0", textAlign: "center", fontSize: 13, color: "var(--color-text-secondary)" }}>
                 This order isn't in your list. It may have been deleted, or it belongs to a store you don't have access to.
                 <div style={{ marginTop: 12 }}><button onClick={backFromOrder} style={{ fontSize: 13, padding: "6px 14px", borderRadius: 8, border: "0.5px solid var(--color-border-tertiary)", background: "var(--color-background-primary)", color: "var(--color-text-primary)", cursor: "pointer", fontFamily: "inherit" }}>Back</button></div>
@@ -683,7 +740,7 @@ export default function App() {
             {page === "payouts" && role === "admin" && <Payouts onOrderClick={id => navigate("orders", id)} />}
             {page === "visits" && (role === "admin" || role === "sales") && <Visits role={role} onOpenPipeline={() => navigate("pipeline")} />}
             {page === "quotes" && (role === "admin" || role === "sales") && <Quotes currentUser={currentUser} role={role} onOpenOrder={id => navigate("orders", id)} onCreateOrder={(prefill) => { setPrefillOrder(prefill); navigate("orders", null); }} />}
-            {page === "pipeline" && (role === "admin" || role === "sales") && <Pipeline currentUser={currentUser} role={role} onOpenSales={() => navigate("sales")} onCreateOrder={(prefill) => { setPrefillOrder(prefill); navigate("orders", null); }} />}
+            {page === "pipeline" && (role === "admin" || role === "sales") && <Pipeline currentUser={currentUser} role={role} leadId={selectedLeadId} onOpenLead={setSelectedLeadId} onOpenSales={() => navigate("sales")} onCreateOrder={(prefill) => { setPrefillOrder(prefill); navigate("orders", null); }} />}
             </div>
             )}
           </main>

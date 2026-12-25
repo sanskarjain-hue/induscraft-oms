@@ -40,22 +40,6 @@ export function openWith(scope, values) {
   write(scope, { ...values });
 }
 
-/** Read and remove a one-time value, e.g. a deal to open as soon as Leads has loaded. */
-export function takeOnce(scope, key) {
-  const saved = read(scope);
-  if (!Object.prototype.hasOwnProperty.call(saved, key)) return undefined;
-  const v = saved[key];
-  delete saved[key];
-  write(scope, saved);
-  return v;
-}
-
-export function putOnce(scope, key, value) {
-  const saved = read(scope);
-  saved[key] = value;
-  write(scope, saved);
-}
-
 /** Forget every saved filter (on sign-out, so the next person starts clean). */
 export function clearSticky() {
   try {

@@ -9,6 +9,7 @@ import {
 import { STAGES, CHANNELS } from "./data";
 import { OrderCard, OrderCardGrid, ViewToggle, useViewMode } from "./OrderCards";
 import MyStoresPanel from "./StoreManager";
+import { Go, orderHref, rowLink } from "./links";
 
 const ATTENTION_ORDER = ["vendor", "raw", "warehouse", "atrisk", "problem", "qcfail"];
 
@@ -336,7 +337,7 @@ export default function Dashboard({ orders, role, onOrderClick, onOpenDeal, onOp
             const m = meta.get(o.id);
             const ds = delayStatus(o);
             return (
-              <OrderCard key={o.id} order={o} onClick={() => onOrderClick(o.id)}
+              <OrderCard key={o.id} order={o} onOpen={() => onOrderClick(o._id)}
                 stageIdx={m.stage}
                 aheadCount={o.items.filter(i => i.stageIndex > m.stage).length}
                 statusKey={m.overdue ? "overdue" : ds === "delayed" ? "delayed" : "on-track"}
@@ -378,13 +379,13 @@ export default function Dashboard({ orders, role, onOrderClick, onOpenDeal, onOp
               const rowHoverBg = isOverdue ? "#f8d7d7" : orderIsNew ? "#e4f5e4" : "var(--color-background-secondary)";
               const statusKey = isOverdue ? "overdue" : ds === "delayed" ? "delayed" : "on-track";
               return (
-                <tr key={o.id} onClick={() => onOrderClick(o.id)}
+                <tr key={o.id} {...rowLink(orderHref(o._id), () => onOrderClick(o._id))}
                   style={{ cursor: "pointer", background: rowBg }}
                   onMouseEnter={e => e.currentTarget.style.background = rowHoverBg}
                   onMouseLeave={e => e.currentTarget.style.background = rowBg}>
                   <td style={{ ...cell, color: "var(--color-text-secondary)", fontSize: 12 }}>{o.date}</td>
                   <td style={{ ...cell, fontWeight: 500, color: isOverdue ? "#791F1F" : "var(--color-text-info)" }}>
-                    {o.id}
+                    <Go to={orderHref(o._id)} onGo={() => onOrderClick(o._id)}>{o.id}</Go>
                     {orderIsNew && <span style={{ fontSize: 9, padding: "1px 5px", borderRadius: 4, background: "#27500A", color: "white", fontWeight: 600, marginLeft: 6, letterSpacing: "0.3px", verticalAlign: "middle" }}>NEW</span>}
                   </td>
                   <td style={cell}>

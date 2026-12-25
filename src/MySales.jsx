@@ -3,6 +3,7 @@ import * as api from "./api";
 import PersonOrders from "./PersonOrders";
 import { Drill } from "./DetailPanel";
 import { useSticky } from "./sticky";
+import { Go, orderHref } from "./links";
 
 // ── formatting ────────────────────────────────────────────
 const inr = n => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
@@ -194,8 +195,7 @@ const OrdersCard = ({ me, rate, filter, setFilter, onOrderClick, cardRef }) => {
       </div>
       {shown.length === 0 && <div style={{ fontSize: 13, ...MUTED, padding: "12px 0", borderTop: "0.5px solid var(--color-border-tertiary)" }}>No orders here.</div>}
       {shown.map(o => (
-        <div key={o.id} role={onOrderClick ? "button" : undefined} tabIndex={onOrderClick ? 0 : undefined} className={onOrderClick ? "drill drill-block" : undefined}
-          onClick={onOrderClick ? () => onOrderClick(o.id) : undefined} onKeyDown={onOrderClick ? e => { if (e.key === "Enter") onOrderClick(o.id); } : undefined}
+        <Go key={o.id} className="drill drill-block" to={orderHref(o.id)} onGo={() => onOrderClick(o.id)}
           style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "0.5px solid var(--color-border-tertiary)" }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.customer || "Customer"}</div>
@@ -208,7 +208,7 @@ const OrdersCard = ({ me, rate, filter, setFilter, onOrderClick, cardRef }) => {
               : <span style={{ fontSize: 11, padding: "1px 7px", borderRadius: 6, background: "#FAEEDA", color: "#633806" }}>In progress</span>}
             {o.underReview && <span style={{ marginLeft: 4, fontSize: 11, padding: "1px 7px", borderRadius: 6, background: "#FCEBEB", color: "#791F1F" }}>Under review</span>}
           </div>
-        </div>
+        </Go>
       ))}
       {shown.length > 0 && (
         <div data-testid="orders-total" style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "8px 0 10px", borderTop: "0.5px solid var(--color-border-tertiary)", ...MUTED }}>

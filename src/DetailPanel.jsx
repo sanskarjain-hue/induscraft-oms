@@ -6,13 +6,15 @@
 // footer total is always the same number that was clicked.
 //
 // A drill spec (what a screen keeps in state and spreads into <DetailPanel>):
-//   { title, subtitle?, note?, columns, rows, empty?, unit?: ["order", "orders"], onRowClick? }
+//   { title, subtitle?, note?, columns, rows, empty?, unit?: ["order", "orders"], onRowClick?, rowHref? }
 //   or { title, subtitle?, columns, load: () => Promise<{ rows, note? }> } to fetch rows.
 // columns: [{ key, label, align?: "right", money?: true, sum?: true, render?: row => node, wide?: true }]
 //   wide: hidden on phones, so the amount column stays on screen.
+// rowHref: row => the address the row opens (links.jsx), or null. Makes the row a link that can open in a new tab.
 // A row needs a unique `key` (or `id`).
 // Reports can reuse this the same way: build a spec, put it in state, render the panel.
 import { useEffect, useState } from "react";
+import { Go, rowLink } from "./links";
 
 const MUTED = { color: "var(--color-text-secondary)" };
 export const inr = n => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
@@ -39,7 +41,7 @@ function cell(col, row) {
   return v === null || v === undefined || v === "" ? "—" : v;
 }
 
-export function DetailPanel({ title, subtitle, note, columns, rows: givenRows, load, empty, unit, onRowClick, onClose }) {
+export function DetailPanel({ title, subtitle, note, columns, rows: givenRows, load, empty, unit, onRowClick, rowHref, onClose }) {
   const [loaded, setLoaded] = useState(null);
   const [err, setErr] = useState("");
 
@@ -90,11 +92,12 @@ export function DetailPanel({ title, subtitle, note, columns, rows: givenRows, l
               <tbody>
                 {rows.map((r, i) => {
                   const click = onRowClick && !r.noClick ? () => onRowClick(r) : null;
+                  const href = click && rowHref ? rowHref(r) : null;
                   return (
-                    <tr key={keyOf(r, i)} className={click ? "detail-row-click" : undefined} onClick={click || undefined}
-                      tabIndex={click ? 0 : undefined} onKeyDown={click ? e => { if (e.key === "Enter") click(); } : undefined}>
-                      {columns.map(c => (
-                        <td key={c.key} className={c.wide ? "detail-wide" : undefined} style={{ textAlign: c.align || (c.money ? "right" : "left"), padding: "8px 6px", borderBottom: "0.5px solid var(--color-border-tertiary)", verticalAlign: "top", whiteSpace: c.money ? "nowrap" : undefined }}>{cell(c, r)}</td>
+                    <tr key={keyOf(r, i)} className={click ? "detail-row-click" : undefined} {...(href ? rowLink(href, click) : { onClick: click || undefined })}
+                      tabIndex={click && !href ? 0 : undefined} onKeyDown={click && !href ? e => { if (e.key === "Enter") click(); } : undefined}>
+                      {columns.map((c, n) => (
+                        <td key={c.key} className={c.wide ? "detail-wide" : undefined} style={{ textAlign: c.align || (c.money ? "right" : "left"), padding: "8px 6px", borderBottom: "0.5px solid var(--color-border-tertiary)", verticalAlign: "top", whiteSpace: c.money ? "nowrap" : undefined }}>{href && n === 0 ? <Go to={href} onGo={click}>{cell(c, r)}</Go> : cell(c, r)}</td>
                       ))}
                     </tr>
                   );
