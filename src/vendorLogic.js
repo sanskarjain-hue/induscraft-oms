@@ -122,8 +122,16 @@ export function vendorStats(orders, vendorId) {
 
 // ── Changes to an item. Each returns the changed item; the caller saves it on the order. ──
 
+// Moved dates belong to the vendor who promised them. When the item leaves that vendor they are
+// cleared, so the next vendor is judged only on their own first promise.
+const clearMoves = item => ((item.dateMoves || []).length ? { dateMoves: [] } : {});
+
+/** What is cleared when an item is taken off its vendor. */
+export const noVendorFields = item => ({ vendorId: null, vendorCost: 0, committedDate: "", ...clearMoves(item) });
+
 /** Give an item to a vendor. It moves to "Processing started" and that step's timer starts now. */
-export function withVendor(item, vendorId, extra = {}) {
+export function withVendor(prev, vendorId, extra = {}) {
+  const item = String(prev.vendorId || "") === String(vendorId) ? prev : { ...prev, ...clearMoves(prev) };
   const stage = item.stageIndex || 0;
   if (stage > 1) return { ...item, vendorId, ...extra };
   return { ...item, vendorId, ...extra, stageIndex: 1, stageHistory: [...(item.stageHistory || []), { stageIndex: 1, enteredAt: new Date().toISOString() }] };

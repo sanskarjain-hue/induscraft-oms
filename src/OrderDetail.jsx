@@ -7,7 +7,7 @@ import { Badge, channelVariant, stageVariant, Btn, Card, SectionTitle, StatCard,
 import { STAGES, IN_STOCK_START_STAGE } from "./data";
 import { useUploads, PendingTiles } from "./useUploads";
 import { suggestVendorForItem } from "./vendorSuggest";
-import { changeItem, finishDate, vendorStatus, withPromisedDate, withVendor } from "./vendorLogic";
+import { changeItem, finishDate, noVendorFields, vendorStatus, withPromisedDate, withVendor } from "./vendorLogic";
 import { StatusPill, showDate } from "./VendorParts";
 import { editPayment, deletePayment } from "./api";
 
@@ -429,9 +429,7 @@ function VendorAssign({ item, order, vendors, orders, onUpdate, onVendorCreated,
   }
 
   function unassign() {
-    const ukey = itemKey(item);
-    const updated = { ...order, items: order.items.map(i => itemKey(i) === ukey ? { ...i, vendorId: null, vendorCost: 0, committedDate: "" } : i), _editLogField: "Vendor assignment" };
-    onUpdate(updated);
+    onUpdate(changeItem(itemKey(item), i => ({ ...i, ...noVendorFields(i) }), "Vendor assignment"));
   }
 
   async function createAndAssign() {
@@ -1111,7 +1109,7 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
       cleared.finishingProgress = Object.fromEntries((item.finishingSteps || []).map(s => [s, "pending"]));
     }
     if (targetStage < 2) { cleared.rawPhotos = []; cleared.rawPhotosApproved = false; }
-    if (targetStage < 1) { cleared.vendorId = null; cleared.vendorCost = 0; cleared.committedDate = ""; }
+    if (targetStage < 1) Object.assign(cleared, noVendorFields(item));
     return cleared;
   }
 
