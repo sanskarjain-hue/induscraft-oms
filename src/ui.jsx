@@ -335,12 +335,41 @@ export function isNewOrder(o) {
   return !o.deliveryConfirmed && o.items.every(i => i.inStock ? i.stageIndex === IN_STOCK_START : i.stageIndex === 0);
 }
 
+// Amount still due: order value minus logged payments, or minus the stored advance when there are no
+// payment rows (older orders). The server's delivery and archive checks (utils/dues.js) use the same rule.
+// Roles that don't receive amounts (QC, operations) always get 0.
+export function orderBalance(o) {
+  const value = Number(o.value);
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  const pays = Array.isArray(o.payments) ? o.payments : [];
+  const paid = pays.length ? pays.reduce((s, p) => s + (Number(p && p.amount) || 0), 0) : Number(o.advance) || 0;
+  return Math.max(0, Math.round(value - paid));
+}
+
+// Orders kept on the Archive page: archived or cancelled by an admin, or delivered 10+ days ago with
+// nothing left to pay. A delivered order with an amount due stays in Home and Orders until it's paid.
 export function isPastOrder(o) {
   if (o.status === "archived") return true;
   if (!o.items.every(i => i.stageIndex === 8)) return false;
+  if (orderBalance(o) > 0) return false;
   const latest = o.items.reduce((a, i) => i.currentDelivery > a ? i.currentDelivery : a, "");
   if (!latest) return false;
   return (new Date() - new Date(latest)) / (1000 * 60 * 60 * 24) >= 10;
+}
+
+// Where an order from the Archive stands: "Cancelled", "Archived" or "Completed". null if it's active.
+export function pastLabel(o) {
+  if (!isPastOrder(o)) return null;
+  if (o.status !== "archived") return "Completed";
+  return o.cancelled ? "Cancelled" : "Archived";
+}
+
+export function PastTag({ order }) {
+  const label = pastLabel(order);
+  if (!label) return null;
+  const [bg, fg] = { Completed: ["#EAF3DE", "#27500A"], Archived: ["#F1EFE8", "#444441"], Cancelled: ["#FCEBEB", "#791F1F"] }[label];
+  return <span title={order.cancelled ? `Reason: ${order.cancelled.reason}` : undefined}
+    style={{ fontSize: 11, padding: "2px 8px", borderRadius: 7, background: bg, color: fg, fontWeight: 500, whiteSpace: "nowrap" }}>{label}</span>;
 }
 
 // Image src resolver — items may carry either a Cloudinary `url` or legacy base64 `data`.

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useSticky } from "./sticky";
 import {
-  Badge, channelVariant, stageVariant, delayStatus, DelayDot, formatCurrency, isNewOrder, isPastOrder,
+  Badge, channelVariant, stageVariant, delayStatus, DelayDot, formatCurrency, isNewOrder, isPastOrder, PastTag,
   orderStage, stageBucket, getOrderAttention, urgencyScore, daysOverdue,
   formatDeliveryDate, latestDeliveryDate, startOfToday, ATTENTION_TYPES,
   CountUp, channelLabel, collectB2BTags,
@@ -28,13 +28,19 @@ export default function Dashboard({ orders, role, onOrderClick, onOpenDeal, onOp
   const [view, setView] = useViewMode("home");
 
   const today = startOfToday();
-  const activeOrders = orders.filter(o => o.status !== "archived" && !isPastOrder(o));
+  // Searching also looks through the Archive; those orders are listed last, tagged, and never counted
+  // in the numbers above the list.
+  const past = new Set(orders.filter(isPastOrder));
+  const activeOrders = orders.filter(o => !past.has(o));
+  const searchable = search.trim() ? [...activeOrders, ...past] : activeOrders;
 
   // Per-order facts, computed once per render and reused by the cards, strip, filters, sort and rows.
-  const meta = new Map(activeOrders.map(o => {
-    const attention = getOrderAttention(o);
-    const late = daysOverdue(o, today);
+  const meta = new Map(searchable.map(o => {
+    const isPast = past.has(o);
+    const attention = isPast ? [] : getOrderAttention(o);
+    const late = isPast ? 0 : daysOverdue(o, today);
     return [o.id, {
+      past: isPast,
       stage: orderStage(o),
       attention,
       late,
@@ -82,8 +88,9 @@ export default function Dashboard({ orders, role, onOrderClick, onOpenDeal, onOp
   const tagOptions = collectB2BTags(activeOrders);
 
   // Filter
-  const filtered = activeOrders.filter(o => {
+  const filtered = searchable.filter(o => {
     const m = meta.get(o.id);
+    if (m.past && (statFilter || attentionFilter)) return false; // those filters list active orders only
     if (channelFilter !== "All" && o.channel !== channelFilter) return false;
     if (showTagFilter && tagFilter !== "All") {
       // Filtering by tag implicitly narrows to B2B — no other channel carries one.
@@ -119,6 +126,8 @@ export default function Dashboard({ orders, role, onOrderClick, onOpenDeal, onOp
   // Sort
   const NO_DATE = 8.64e15;
   const sorted = [...filtered].sort((a, b) => {
+    const pastLast = meta.get(a.id).past - meta.get(b.id).past;
+    if (pastLast) return pastLast;
     let cmp = 0;
     if (sortBy === "urgency") {
       cmp = meta.get(a.id).score - meta.get(b.id).score;
@@ -134,6 +143,8 @@ export default function Dashboard({ orders, role, onOrderClick, onOpenDeal, onOp
     }
     return sortDir === "desc" ? -cmp : cmp;
   });
+
+  const pastFound = sorted.filter(o => meta.get(o.id).past).length;
 
   function toggleSort(field) {
     if (sortBy === field) {
@@ -306,7 +317,7 @@ export default function Dashboard({ orders, role, onOrderClick, onOpenDeal, onOp
         )}
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>
-            Showing {sorted.length} of {total} order{total !== 1 ? "s" : ""}
+            Showing {sorted.length - pastFound} of {total} order{total !== 1 ? "s" : ""}{pastFound > 0 ? ` + ${pastFound} from Archive` : ""}
           </span>
           <ViewToggle mode={view} onChange={setView} />
         </div>
@@ -342,7 +353,7 @@ export default function Dashboard({ orders, role, onOrderClick, onOpenDeal, onOp
                 aheadCount={o.items.filter(i => i.stageIndex > m.stage).length}
                 statusKey={m.overdue ? "overdue" : ds === "delayed" ? "delayed" : "on-track"}
                 late={m.late} rescheduled={m.overdue && ds === "delayed"}
-                isNew={isNewOrder(o)}
+                isNew={!m.past && isNewOrder(o)} past={m.past}
                 delivery={latestDeliveryDate(o)}
                 attention={m.attention} />
             );
@@ -374,7 +385,7 @@ export default function Dashboard({ orders, role, onOrderClick, onOpenDeal, onOp
               const latest = latestDeliveryDate(o);
               const ds = delayStatus(o);
               const isOverdue = m.overdue;
-              const orderIsNew = isNewOrder(o);
+              const orderIsNew = !m.past && isNewOrder(o);
               const rowBg = isOverdue ? "#FCEBEB" : orderIsNew ? "#F0FAF0" : "transparent";
               const rowHoverBg = isOverdue ? "#f8d7d7" : orderIsNew ? "#e4f5e4" : "var(--color-background-secondary)";
               const statusKey = isOverdue ? "overdue" : ds === "delayed" ? "delayed" : "on-track";
@@ -409,8 +420,10 @@ export default function Dashboard({ orders, role, onOrderClick, onOpenDeal, onOp
                   <td style={{ ...cell, fontSize: 12, color: "var(--color-text-secondary)" }}>{latest ? formatDeliveryDate(latest) : "\u2014"}</td>
                   <td style={{ ...cell, fontSize: 12 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                      <DelayDot status={statusKey} />
-                      {isOverdue ? `Overdue \u00b7 ${m.late}d late` : ds === "delayed" ? "Delayed" : "On track"}
+                      {m.past ? <PastTag order={o} /> : <>
+                        <DelayDot status={statusKey} />
+                        {isOverdue ? `Overdue \u00b7 ${m.late}d late` : ds === "delayed" ? "Delayed" : "On track"}
+                      </>}
                     </div>
                     {isOverdue && ds === "delayed" && (
                       <div style={{ fontSize: 10, color: "var(--color-text-secondary)", marginTop: 2, marginLeft: 13 }}>date was rescheduled</div>
@@ -438,7 +451,7 @@ export default function Dashboard({ orders, role, onOrderClick, onOpenDeal, onOp
         </table>}
         {sorted.length === 0 && (
           <div style={{ padding: 32, textAlign: "center", color: "var(--color-text-secondary)", fontSize: 13 }}>
-            {total === 0 ? (
+            {total === 0 && activeFilters.length === 0 ? (
               "No active orders yet."
             ) : (
               <>

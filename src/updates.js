@@ -3,7 +3,19 @@
 // (the id is what decides whether the "What's new" dot shows again). Keep sentences short.
 // Roles with no list here (accountant) simply don't see a What's new button.
 
+// Sales and admins get the same entry; admins also get the last line.
+const PAYMENT_RULES = {
+  id: "2026-12-25-payment-rules",
+  date: "25 Dec 2026",
+  title: "Full payment before delivery",
+  items: [
+    { icon: "ti-lock", title: "No delivery until fully paid", text: "An order can't be fully delivered while any amount is due. Some items can go earlier, but the last one can be marked Delivered to customer only after the payment is logged. Delivered orders that still have a due stay in Orders until they are paid." },
+    { icon: "ti-search", title: "Search finds archived orders", text: "Searching on Home or Orders also finds orders in Archive. They are tagged Archived, Cancelled or Completed." },
+  ],
+};
+
 const SALES = [
+  PAYMENT_RULES,
   {
     id: "2026-12-25-date-at-risk",
     date: "25 Dec 2026",
@@ -103,6 +115,9 @@ const QC = [
 ];
 
 const ADMIN = [
+  { ...PAYMENT_RULES, items: [...PAYMENT_RULES.items,
+    { icon: "ti-ban", title: "Archive and Cancel order", text: "An order with an amount due can't be archived. If it isn't going ahead, open it and press Cancel order with a reason. It moves to Archive and stops counting in revenue and commission." },
+  ] },
   {
     id: "2026-12-25-late-alerts",
     date: "25 Dec 2026",

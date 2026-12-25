@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import * as api from "./api";
 import { useSticky } from "./sticky";
-import { channelLabel, daysOverdue, getOrderAttention, ATTENTION_TYPES, startOfToday, latestDeliveryDate, formatDeliveryDate, orderStage, parseDeliveryDate } from "./ui";
+import { channelLabel, daysOverdue, getOrderAttention, ATTENTION_TYPES, startOfToday, latestDeliveryDate, formatDeliveryDate, orderStage, orderBalance, parseDeliveryDate } from "./ui";
 import { isHeld, openProblems } from "./vendorLogic";
 import { followUpState, todayStr, dayDiff } from "./followUp";
 import { buildReportText, copyText } from "./DailyReport";
@@ -73,14 +73,6 @@ function daysSinceDispatch(order, today) {
   if (!first) return null;
   const d = new Date(first.getFullYear(), first.getMonth(), first.getDate());
   return Math.max(0, Math.round((today - d) / DAY_MS));
-}
-
-export function orderBalance(o) {
-  const value = Number(o.value);
-  if (!Number.isFinite(value) || value <= 0) return 0;
-  const pays = Array.isArray(o.payments) ? o.payments : [];
-  const paid = pays.length ? pays.reduce((s, p) => s + (Number(p && p.amount) || 0), 0) : Number(o.advance) || 0;
-  return Math.max(0, Math.round(value - paid));
 }
 
 /** Critical rows for one store's orders. Each row: { key, kind, tone, title, sub, chips, orderId } */

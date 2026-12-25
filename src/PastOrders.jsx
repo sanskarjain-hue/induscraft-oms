@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useSticky } from "./sticky";
-import { Badge, channelVariant, stageVariant, formatCurrency, isPastOrder, channelLabel } from "./ui";
+import { Badge, channelVariant, stageVariant, formatCurrency, isPastOrder, PastTag, channelLabel } from "./ui";
 import { STAGES, CHANNELS } from "./data";
 import { Go, orderHref, rowLink } from "./links";
 
@@ -22,7 +22,7 @@ export default function PastOrders({ orders, role, onOrderClick, onUpdate }) {
         <div>
           <div style={{ fontSize: 20, fontWeight: 500 }}>Archive</div>
           <div style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 3 }}>
-            Completed orders (10+ days) and archived orders — {pastOrders.length} total
+            Delivered 10+ days ago and fully paid, plus archived and cancelled orders — {pastOrders.length} total
           </div>
         </div>
       </div>
@@ -71,14 +71,12 @@ export default function PastOrders({ orders, role, onOrderClick, onUpdate }) {
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", fontWeight: 500 }}>{formatCurrency(o.value)}</td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)", color: "var(--color-text-secondary)" }}>{o.salesperson}</td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
-                    {isArchived
-                      ? <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 7, background: "#F1EFE8", color: "#444441", fontWeight: 500 }}>Archived</span>
-                      : <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 7, background: "#EAF3DE", color: "#27500A", fontWeight: 500 }}>Completed</span>
-                    }
+                    <PastTag order={o} />
+                    {o.cancelled && <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginTop: 3, maxWidth: 220 }}>{o.cancelled.reason}</div>}
                   </td>
                   <td style={{ padding: "10px 12px", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
                     {isArchived && role === "admin" && (
-                      <button onClick={e => { e.stopPropagation(); onUpdate({ ...o, status: "active" }); }}
+                      <button onClick={e => { e.stopPropagation(); onUpdate({ ...o, status: "active", ...(o.cancelled ? { cancelled: null } : {}), _editLogField: "Restored" }); }}
                         style={{ fontSize: 11, padding: "3px 10px", borderRadius: 7, border: "0.5px solid var(--color-border-secondary)", background: "transparent", color: "var(--color-text-secondary)", cursor: "pointer", fontFamily: "inherit" }}>
                         Restore
                       </button>

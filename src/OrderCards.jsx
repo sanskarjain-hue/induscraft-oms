@@ -2,7 +2,7 @@
 // Each card shows the first item photo large, small photos of the other items, and the
 // order's key facts. Purely a different way of showing the same orders: nothing is saved.
 import { useCallback, useState } from "react";
-import { Badge, channelVariant, stageVariant, DelayDot, formatCurrency, formatDeliveryDate, firstItemImageSrc, channelLabel } from "./ui";
+import { Badge, channelVariant, stageVariant, DelayDot, formatCurrency, formatDeliveryDate, PastTag, firstItemImageSrc, channelLabel } from "./ui";
 import { STAGES } from "./data";
 import { Go, orderHref } from "./links";
 
@@ -53,9 +53,10 @@ function ItemThumb({ item }) {
  *  statusKey  "on-track" | "delayed" | "overdue";  late = days overdue
  *  delivery   optional Date: expected delivery (Home shows it)
  *  attention  optional [{ type, label, count, who, itemNames }] (Home shows it)
+ *  past       optional: true when a search found the order in the Archive; its tag replaces the status
  *  aheadCount optional: items further along than stageIdx (Home shows it)
  */
-export function OrderCard({ order: o, onOpen, stageIdx, statusKey, late, isNew, delivery, attention, aheadCount, rescheduled }) {
+export function OrderCard({ order: o, onOpen, stageIdx, statusKey, late, isNew, delivery, attention, aheadCount, rescheduled, past }) {
   const items = o.items || [];
   // Cover photo: the first item that has a photo; the other items go in the small strip.
   let coverIdx = items.findIndex(i => firstItemImageSrc(i));
@@ -112,7 +113,7 @@ export function OrderCard({ order: o, onOpen, stageIdx, statusKey, late, isNew, 
         )}
         <div className="oc-foot">
           <span style={{ display: "inline-flex", alignItems: "center", whiteSpace: "nowrap" }} title={rescheduled ? "Delivery date was rescheduled" : undefined}>
-            <DelayDot status={statusKey} />{statusText}
+            {past ? <PastTag order={o} /> : <><DelayDot status={statusKey} />{statusText}</>}
           </span>
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>
             {delivery !== undefined

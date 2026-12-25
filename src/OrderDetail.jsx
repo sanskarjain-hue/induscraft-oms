@@ -3,7 +3,7 @@ import PrintView from "./PrintView";
 import CostApproval from "./CostApproval";
 import { orderCosting, useGstRate } from "./costing";
 import LocalExpensesPanel, { localExpenseTotal } from "./LocalExpenses";
-import { Badge, channelVariant, stageVariant, Btn, Card, SectionTitle, StatCard, formatCurrency, TimerPill, confirmAsync, channelLabel, TagSelect, canonicalTag, orderStage, latestDeliveryDate, formatDeliveryDate, daysOverdue, delayStatus, getOrderAttention } from "./ui";
+import { Badge, channelVariant, stageVariant, Btn, Card, SectionTitle, StatCard, formatCurrency, TimerPill, confirmAsync, channelLabel, TagSelect, canonicalTag, orderStage, latestDeliveryDate, formatDeliveryDate, daysOverdue, delayStatus, getOrderAttention, orderBalance, PastTag } from "./ui";
 import { STAGES, IN_STOCK_START_STAGE } from "./data";
 import { useUploads, PendingTiles } from "./useUploads";
 import { suggestVendorForItem } from "./vendorSuggest";
@@ -1033,6 +1033,12 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
     return false;
   }
 
+  // IRON-CLAD RULE: an order is never fully delivered until it is fully paid. Part deliveries are fine,
+  // but the last item waits for the payment. The server refuses it too (utils/dues.js), also for QC and operations, who don't receive the amounts.
+  const due = orderBalance(order);
+  const unpaidFor = (item, target) => target === 8 && item.stageIndex < 8 && due > 0
+    && order.items.every(i => itemKey(i) === itemKey(item) || i.stageIndex >= 8);
+
   function isResponsibleSalesperson(order) {
     if (role === "admin") return true;
     return currentUser?.name === order.salesperson;
@@ -1309,7 +1315,7 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
                   title="Correct this item's stage — use if it was accidentally advanced or reverted"
                   style={{ fontSize: 11, padding: "3px 6px", borderRadius: 6, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-secondary)", fontFamily: "inherit", cursor: "pointer" }}
                 >
-                  {STAGES.map((s, i) => ({ s, i })).filter(({ i }) => visibleStage(item, i) && (role !== "sales" || i >= 6) && (role !== "operations" || i === 1 || i === 2)).map(({ s, i }) => <option key={s} value={i} disabled={heldFrom(item, i)}>{i}. {s}</option>)}
+                  {STAGES.map((s, i) => ({ s, i })).filter(({ i }) => visibleStage(item, i) && (role !== "sales" || i >= 6) && (role !== "operations" || i === 1 || i === 2)).map(({ s, i }) => <option key={s} value={i} disabled={heldFrom(item, i) || unpaidFor(item, i)}>{i}. {s}{unpaidFor(item, i) ? " (payment due)" : ""}</option>)}
                 </select>
               )}
               {canLogProblem && <button className="vn-btn" onClick={() => setProblemKey(itemKey(item))}>Report a problem</button>}
@@ -1516,7 +1522,13 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
                             <i className="ti ti-clock" style={{ fontSize: 13, marginRight: 4 }} />
                             Item is at warehouse. Waiting for customer to confirm availability before delivery.
                           </div>
-                          {(role === "admin" || role === "sales") && !held && (
+                          {(role === "admin" || role === "sales") && !held && unpaidFor(item, 8) && (
+                            <div style={{ fontSize: 12, padding: "8px 10px", borderRadius: 8, background: "#FCEBEB", color: "#791F1F" }}>
+                              <i className="ti ti-lock" style={{ fontSize: 13, marginRight: 4 }} />
+                              {inr(due)} is still due. {order.items.length > 1 ? "This is the last item to deliver, so log" : "Log"} the payment in the Payments tab first.
+                            </div>
+                          )}
+                          {(role === "admin" || role === "sales") && !held && !unpaidFor(item, 8) && (
                             <button onClick={() => advanceItem(itemKey(item))} style={{ fontSize: 12, padding: "6px 14px", borderRadius: 8, border: "none", background: "#639922", color: "white", cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 5 }}>
                               <i className="ti ti-check" style={{ fontSize: 13 }} /> Customer confirmed — deliver now
                             </button>
@@ -1983,6 +1995,35 @@ function EditOrderModal({ order, orders, onSave, onClose }) {
   );
 }
 
+// ── CANCEL ORDER MODAL ────────────────────────────────────
+// For an order that won't go ahead. The only way to put an order with an amount due away: it moves
+// to the Archive as "Cancelled" and stops counting in revenue and commission. Restore undoes it.
+function CancelOrderModal({ order, onConfirm, onClose }) {
+  const [reason, setReason] = useState("");
+  const due = orderBalance(order);
+  const ready = reason.trim().length > 0;
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
+      <div role="dialog" aria-label="Cancel order" style={{ background: "var(--color-background-primary)", borderRadius: 14, padding: 28, width: 400, maxWidth: "100%", boxShadow: "0 10px 40px rgba(0,0,0,0.2)" }}>
+        <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 8 }}>Cancel order {order.id}?</div>
+        <div style={{ fontSize: 13, color: "var(--color-text-secondary)", marginBottom: 14, lineHeight: 1.5 }}>
+          It moves to Archive as Cancelled and no longer counts in revenue or commission. Payments already logged stay on it.
+          {due > 0 ? ` ${inr(due)} is still due on it.` : ""} You can undo this with Restore in Archive.
+        </div>
+        <label style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>Reason (required)
+          <textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={300} autoFocus placeholder="e.g. Customer changed their mind"
+            style={{ display: "block", width: "100%", boxSizing: "border-box", minHeight: 64, marginTop: 5, marginBottom: 16, fontSize: 13, padding: "8px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-secondary)", color: "var(--color-text-primary)", resize: "vertical", fontFamily: "inherit" }} />
+        </label>
+        <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+          <button onClick={onClose} style={{ fontSize: 13, padding: "8px 18px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "transparent", color: "var(--color-text-secondary)", cursor: "pointer", fontFamily: "inherit" }}>Keep order</button>
+          <button onClick={() => onConfirm(reason.trim())} disabled={!ready}
+            style={{ fontSize: 13, padding: "8px 18px", borderRadius: 8, border: "none", background: ready ? "#C0392B" : "#cccccc", color: "white", cursor: ready ? "pointer" : "not-allowed", fontFamily: "inherit", fontWeight: 500 }}>Cancel order</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── DELETE ORDER MODAL ────────────────────────────────────
 // Deliberately distinct from the Archive confirmation: stronger warning language,
 // requires typing the order ID to confirm, and is visually red throughout —
@@ -2101,6 +2142,9 @@ export default function OrderDetail({ order, role, vendors, orders, onBack, onUp
   const [showEdit, setShowEdit] = useState(false);
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showCancel, setShowCancel] = useState(false);
+  const archived = order.status === "archived";
+  const due = orderBalance(order);
   const maxStageIdx = Math.max(...order.items.map(i => i.stageIndex));
   const channelColors = { Bangalore: "blue", Pune: "gray", Jodhpur: "teal", Website: "blue", Wholesale: "purple" };
 
@@ -2127,19 +2171,47 @@ export default function OrderDetail({ order, role, vendors, orders, onBack, onUp
             <Badge variant={channelColors[order.channel] || "gray"}>{channelLabel(order.channel)}</Badge>
             {order.tag && <Badge variant="gray">{order.tag}</Badge>}
             <Badge variant={stageVariant(maxStageIdx)}>{STAGES[maxStageIdx]}</Badge>
+            <PastTag order={order} />
             <span style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>Created {order.date} &middot; {order.salesperson}</span>
           </div>
         </div>
         <div className="od-actions" style={{ display: "flex", gap: 8 }}>
           <Btn onClick={() => setShowPrint(true)}><i className="ti ti-printer" style={{ fontSize: 13 }} /> Print</Btn>
           <Btn onClick={() => setShowEdit(true)}><i className="ti ti-edit" style={{ fontSize: 13 }} /> Edit</Btn>
-          {role === "admin" && <Btn variant="danger" onClick={() => setShowArchiveConfirm(true)}><i className="ti ti-archive" style={{ fontSize: 13 }} /> Archive</Btn>}
+          {role === "admin" && !archived && <Btn variant="danger" onClick={() => setShowCancel(true)}><i className="ti ti-ban" style={{ fontSize: 13 }} /> Cancel order</Btn>}
+          {role === "admin" && !archived && <Btn variant="danger" onClick={() => setShowArchiveConfirm(true)}><i className="ti ti-archive" style={{ fontSize: 13 }} /> Archive</Btn>}
           {role === "admin" && <Btn variant="danger" onClick={() => setShowDeleteConfirm(true)}><i className="ti ti-trash" style={{ fontSize: 13 }} /> Delete</Btn>}
         </div>
       </div>
       {showPrint && <PrintView order={order} vendors={vendors} onClose={() => setShowPrint(false)} />}
       {showEdit && <EditOrderModal order={order} orders={orders} onSave={updated => { onUpdate(updated); setShowEdit(false); }} onClose={() => setShowEdit(false)} />}
-      {showArchiveConfirm && (
+      {order.cancelled && (
+        <div style={{ fontSize: 13, padding: "10px 14px", borderRadius: 10, background: "#FCEBEB", color: "#791F1F", marginBottom: 14 }}>
+          <strong>Cancelled</strong>{order.cancelled.by ? ` by ${order.cancelled.by}` : ""}{order.cancelled.at ? ` on ${formatDeliveryDate(new Date(order.cancelled.at))}` : ""}: {order.cancelled.reason}
+        </div>
+      )}
+      {showCancel && (
+        <CancelOrderModal order={order} onClose={() => setShowCancel(false)}
+          onConfirm={reason => {
+            onUpdate({ ...order, status: "archived", cancelled: { reason, by: currentUser?.name || "", at: new Date().toISOString() }, _editLogField: `Order cancelled: ${reason}` });
+            setShowCancel(false);
+            onBack();
+          }} />
+      )}
+      {showArchiveConfirm && due > 0 && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
+          <div role="dialog" aria-label="Payment due" style={{ background: "var(--color-background-primary)", borderRadius: 14, padding: 28, width: 380, maxWidth: "100%", boxShadow: "0 10px 40px rgba(0,0,0,0.2)" }}>
+            <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 8 }}>{inr(due)} is still due</div>
+            <div style={{ fontSize: 13, color: "var(--color-text-secondary)", marginBottom: 20, lineHeight: 1.5 }}>
+              An order can be archived only when it is fully paid. Log the payment first. If the order isn't going ahead, use Cancel order instead.
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <button onClick={() => setShowArchiveConfirm(false)} style={{ fontSize: 13, padding: "8px 18px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "transparent", color: "var(--color-text-primary)", cursor: "pointer", fontFamily: "inherit" }}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showArchiveConfirm && due <= 0 && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div style={{ background: "var(--color-background-primary)", borderRadius: 14, padding: 28, width: 380, boxShadow: "0 10px 40px rgba(0,0,0,0.2)" }}>
             <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 8 }}>Archive this order?</div>
