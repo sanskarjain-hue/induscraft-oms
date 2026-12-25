@@ -4,7 +4,7 @@ import { channelLabel } from "./ui";
 import { inr } from "./DetailPanel";
 import { useSticky } from "./sticky";
 import { finishDate, firstPromise, isOpenRow, itemKey, placedItems, vendorDone } from "./vendorLogic";
-import { AskOnWhatsApp, StatusPill, StoreSelect, Thumb, showDate } from "./VendorParts";
+import { MessageVendor, StatusPill, StoreSelect, Thumb, showDate } from "./VendorParts";
 
 const SHOW = { all: { label: "All", match: () => true }, open: { label: "Being made", match: isOpenRow }, late: { label: "Late now", match: r => isOpenRow(r) && r.status.key === "late" }, done: { label: "Finished", match: r => vendorDone(r.item) } };
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -35,7 +35,7 @@ export function PlacedTable({ rows, showCost, onOrderClick }) {
   );
 }
 
-export default function VendorOrders({ orders, vendors, role, onOrderClick, onVendorClick }) {
+export default function VendorOrders({ orders, vendors, role, onOrderClick, onVendorClick, onUpdateVendor }) {
   const [show, setShow] = useSticky("vendororders", "show", "open");
   const [store, setStore] = useSticky("vendororders", "store", "all");
   const [search, setSearch] = useSticky("vendororders", "search", "");
@@ -94,7 +94,7 @@ export default function VendorOrders({ orders, vendors, role, onOrderClick, onVe
               <span className="vn-sub">{plural(g.rows.length, "item")} on {plural(orderCount(g.rows), "order")}{showCost && ` · ${inr(cost(g.rows))}`}</span>
               {late > 0 && <span className="vn-late">{late} late</span>}
               <span className="vn-spacer" />
-              <AskOnWhatsApp vendor={g.vendor} rows={waiting} label="Ask for status" />
+              <MessageVendor vendor={g.vendor} rows={waiting} label="Ask for status" onSaveLang={onUpdateVendor} />
               {g.vendor && <button className="vn-btn" onClick={() => onVendorClick(g.vendor.id)}>Profile</button>}
             </header>
             {isOpen && <PlacedTable rows={g.rows} showCost={showCost} onOrderClick={onOrderClick} />}

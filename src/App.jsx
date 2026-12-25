@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { ROLES } from "./data";
 import * as api from "./api";
 import { OrderSaveQueue, computePatch } from "./orderSync";
@@ -7,7 +7,8 @@ import Quotes from "./Quotes";
 import OrdersList from "./OrdersList";
 import OrderDetail from "./OrderDetail";
 import { AfterSales, Reports } from "./Sections";
-import VendorWork from "./VendorWork";
+import VendorToday from "./VendorToday";
+import VendorProblems, { undecidedProblems } from "./VendorProblems";
 import VendorOrders from "./VendorOrders";
 import VendorDirectory from "./VendorDirectory";
 import PastOrders from "./PastOrders";
@@ -116,12 +117,13 @@ function LoginScreen({ onLogin, serverSlow }) {
 }
 
 function landingPage(user) {
+  if (user?.role === "operations") return "vendortoday";
   if (user?.role !== "sales") return "dashboard";
   return Array.isArray(user.manages) && user.manages.length ? "dashboard" : "sales";
 }
 
 export default function App() {
-  // Salespeople land on their commission meter; everyone else, and a salesperson who manages a
+  // Operations land on the vendors to call today. Salespeople land on their commission meter; everyone else, and a salesperson who manages a
   // store, on the dashboard (Home), where the "My stores" panel is.
   const [page, setPage] = useState(() => landingPage(api.getStoredUser()));
   const [reportChannel, setReportChannel] = useState("all");
@@ -329,6 +331,8 @@ export default function App() {
   const role = currentUser?.role || "admin";
   const canSeeVendorPages = role === "admin" || role === "operations";
 
+  const undecided = useMemo(() => (canSeeVendorPages ? undecidedProblems(allOrders) : 0), [canSeeVendorPages, allOrders]);
+
   // Where Back on an order goes: the page the order was opened from (Home, Business, a vendor…),
   // which still has its filters (see sticky.js). Opened from the Orders list itself -> the list.
   const [returnTo, setReturnTo] = useState(null);
@@ -497,7 +501,7 @@ export default function App() {
               <div className="app-nav-brand" style={{ fontSize: 15, fontWeight: 600, color: "var(--color-text-primary)", letterSpacing: "-0.3px" }}>
                 <span style={{ color: "#C0392B", fontWeight: 600 }}>Induscraft</span> <span style={{ color: "var(--color-text-secondary)", fontWeight: 400, fontSize: 13 }}>OMS</span>
               </div>
-              <NavMenu role={role} page={page} onNavigate={p => { if (p === "dailyreport") setReportChannel("all"); if (p === "vendors") setSelectedVendorId(null); navigate(p); }} badges={{ pipeline: nudgeCount }} />
+              <NavMenu role={role} page={page} onNavigate={p => { if (p === "dailyreport") setReportChannel("all"); if (p === "vendors") setSelectedVendorId(null); navigate(p); }} badges={{ pipeline: nudgeCount, vendorproblems: undecided }} />
             </div>
             <div className="app-nav-right" style={{ display: "flex", alignItems: "center", gap: 10 }}>
               {loading && <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>Loading...</div>}
@@ -621,14 +625,20 @@ export default function App() {
                 onServerOrder={saved => { dataVersion.current++; queue.upsertServer(saved); }}
                 currentUser={currentUser} />
             )}
-            {page === "vendorwork" && canSeeVendorPages && (
-              <VendorWork orders={allOrders} vendors={allVendors} role={role} currentUser={currentUser}
-                onUpdateOrder={handleUpdateOrder}
+            {page === "vendortoday" && canSeeVendorPages && (
+              <VendorToday orders={allOrders} vendors={allVendors} role={role} currentUser={currentUser} undecided={undecided}
+                onUpdateOrder={handleUpdateOrder} onUpdateVendor={handleUpdateVendor}
+                onOpenProblems={() => { openWith("vendorproblems", { list: "decide" }); navigate("vendorproblems"); }}
                 onOrderClick={(id) => navigate("orders", id)}
                 onVendorClick={(vid) => navigate("vendors", null, vid)} />
             )}
+            {page === "vendorproblems" && canSeeVendorPages && (
+              <VendorProblems orders={allOrders} vendors={allVendors} role={role} currentUser={currentUser}
+                onUpdateOrder={handleUpdateOrder} onUpdateVendor={handleUpdateVendor}
+                onOrderClick={(id) => navigate("orders", id)} />
+            )}
             {page === "vendororders" && canSeeVendorPages && (
-              <VendorOrders orders={allOrders} vendors={allVendors} role={role}
+              <VendorOrders orders={allOrders} vendors={allVendors} role={role} onUpdateVendor={handleUpdateVendor}
                 onOrderClick={(id) => navigate("orders", id)}
                 onVendorClick={(vid) => navigate("vendors", null, vid)} />
             )}

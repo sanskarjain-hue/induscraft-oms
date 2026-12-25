@@ -7,8 +7,9 @@ import { Badge, channelVariant, stageVariant, Btn, Card, SectionTitle, StatCard,
 import { STAGES, IN_STOCK_START_STAGE } from "./data";
 import { useUploads, PendingTiles } from "./useUploads";
 import { suggestVendorForItem } from "./vendorSuggest";
-import { changeItem, finishDate, noVendorFields, vendorStatus, withPromisedDate, withVendor } from "./vendorLogic";
-import { StatusPill, showDate } from "./VendorParts";
+import { changeItem, finishDate, heldFrom, isHeld, noVendorFields, openProblems, vendorStatus, withFailedQC, withProblem, withPromisedDate, withVendor } from "./vendorLogic";
+import { ProblemForm, StatusPill, showDate } from "./VendorParts";
+import ProblemCard from "./ProblemCard";
 import { editPayment, deletePayment } from "./api";
 
 // Only this login may edit or delete a logged payment (the server enforces the same rule).
@@ -285,14 +286,13 @@ function OrderInfoTab({ order, role, onUpdate, currentUser }) {
             <div style={{ fontSize: 11, fontWeight: 500, color: "#A32D2D", textTransform: "uppercase", letterSpacing: "0.5px" }}>
               <i className="ti ti-alert-triangle" style={{ fontSize: 13, marginRight: 4 }} />Problem flags ({allFlags.length})
             </div>
-            <Btn variant="danger" style={{ fontSize: 11, padding: "4px 10px" }}><i className="ti ti-plus" style={{ fontSize: 12 }} /> Add flag</Btn>
           </div>
           {allFlags.map((f, idx) => (
             <div key={idx} style={{ display: "flex", gap: 10, padding: "8px 0", borderBottom: idx < allFlags.length - 1 ? "0.5px solid var(--color-border-tertiary)" : "none" }}>
               <span style={{ fontSize: 11, fontWeight: 500, padding: "2px 7px", borderRadius: 7, background: "#FCEBEB", color: "#791F1F", flexShrink: 0 }}>{f.type}</span>
               <div>
                 <div style={{ fontSize: 12 }}>{f.desc} — <span style={{ color: "var(--color-text-secondary)" }}>{f.itemName}</span></div>
-                <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginTop: 2 }}>{f.stage} &middot; {f.date} {f.photos > 0 && `· ${f.photos} photos`}</div>
+                <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginTop: 2 }}>{f.stage} &middot; {f.date} {f.status && `· ${f.status === "open" ? "not fixed yet" : "closed"}`}</div>
               </div>
             </div>
           ))}
@@ -1019,6 +1019,7 @@ function LineItemsTab({ order, role, vendors, orders, onUpdate, onVendorCreated,
 function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
   const [delayModal, setDelayModal] = useState(null);
   const [qcState, setQcState] = useState({});
+  const [problemKey, setProblemKey] = useState(null); // item a problem is being logged for
 
   function canAdvance(stageIndex) {
     if (role === "admin") return true;
@@ -1071,7 +1072,7 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
   // "Mark complete" / "Proceed to finishing" button: never past QC (needs pass/fail), never
   // from "Raw ready" before the raw photos are approved, never "Delivered to warehouse".
   function canBulkAdvance(item) {
-    if (!(canAdvance(item.stageIndex) && item.stageIndex < 8)) return false;
+    if (!(canAdvance(item.stageIndex) && item.stageIndex < 8) || heldFrom(item, item.stageIndex + 1)) return false;
     const name = STAGES[item.stageIndex];
     if (name === "QC" || name === "Delivered to warehouse") return false;
     if (name === "Raw ready" && !item.rawPhotosApproved) return false;
@@ -1176,12 +1177,22 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
       alert("Please add a comment explaining why QC failed.");
       return;
     }
-    advanceItem(itemId, { qcStatus: status, qcNotes: notes }, `QC ${status === "pass" ? "passed" : "failed"}`);
+    // A failed item stays at QC, held by an open problem, until it is fixed and inspected again.
+    if (status === "fail") {
+      onUpdate(changeItem(itemId, i => withFailedQC(i, { notes: notes.trim(), by: currentUser?.name }), "QC failed"));
+      setQcState(s => ({ ...s, [itemId]: {} }));
+      return;
+    }
+    advanceItem(itemId, { qcStatus: status, qcNotes: notes }, "QC passed");
     setQcState(s => ({ ...s, [itemId]: { ...s[itemId], submitted: true } }));
   }
 
   return (
     <div>
+      {problemKey && <ProblemForm item={order.items.find(i => itemKey(i) === problemKey) || {}} onClose={() => setProblemKey(null)} onSave={p => {
+        onUpdate(changeItem(problemKey, i => withProblem(i, { ...p, by: currentUser?.name, stage: STAGES[i.stageIndex] }), "Problem logged"));
+        setProblemKey(null);
+      }} />}
       {delayModal && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div style={{ background: "var(--color-background-primary)", borderRadius: 14, padding: 24, width: 360, boxShadow: "0 10px 40px rgba(0,0,0,0.2)" }}>
@@ -1256,7 +1267,9 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
         const vendor = vendors.find(v => v.id === item.vendorId);
         const isDelayed = item.originalDelivery !== item.currentDelivery;
         const whatsappUrl = waLink(order.customer && order.customer.phone, `Dear ${order.customer.name}, your order ${order.id} has been slightly delayed. New expected delivery: ${item.currentDelivery}. We apologise for the inconvenience. — Induscraft`);
-        const userCanAdvance = canAdvance(item.stageIndex) && item.stageIndex < 8;
+        const held = heldFrom(item, item.stageIndex + 1);
+        const userCanAdvance = canAdvance(item.stageIndex) && item.stageIndex < 8 && !held;
+        const canLogProblem = (role === "admin" || role === "operations" || role === "qc") && item.stageIndex < 8;
         // Same permission as the forward-advance buttons, but without the "< 8" cap —
         // stage can be corrected even from the terminal stage (e.g. accidentally
         // marked delivered).
@@ -1295,10 +1308,17 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
                   title="Correct this item's stage — use if it was accidentally advanced or reverted"
                   style={{ fontSize: 11, padding: "3px 6px", borderRadius: 6, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-secondary)", fontFamily: "inherit", cursor: "pointer" }}
                 >
-                  {STAGES.map((s, i) => ({ s, i })).filter(({ i }) => visibleStage(item, i) && (role !== "sales" || i >= 6) && (role !== "operations" || i === 1 || i === 2)).map(({ s, i }) => <option key={s} value={i}>{i}. {s}</option>)}
+                  {STAGES.map((s, i) => ({ s, i })).filter(({ i }) => visibleStage(item, i) && (role !== "sales" || i >= 6) && (role !== "operations" || i === 1 || i === 2)).map(({ s, i }) => <option key={s} value={i} disabled={heldFrom(item, i)}>{i}. {s}</option>)}
                 </select>
               )}
+              {canLogProblem && <button className="vn-btn" onClick={() => setProblemKey(itemKey(item))}>Report a problem</button>}
             </div>
+            {isHeld(item) && (
+              <div className="vn-hold">
+                <div className="vn-holdtitle"><i className="ti ti-alert-triangle" aria-hidden="true" /> On hold until this problem is fixed</div>
+                {openProblems(item).map(f => <ProblemCard key={f.id || f._id} order={order} item={item} flag={f} vendor={vendor} role={role} by={currentUser?.name || ""} onChange={onUpdate} />)}
+              </div>
+            )}
 
             {isDelayed && (
               <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 16px", background: "#FAEEDA", borderBottom: "0.5px solid #EF9F27" }}>
@@ -1437,7 +1457,7 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
 
                       {isActive && stageName === "QC" && (
                         <div style={{ marginTop: 8 }}>
-                          {!localQC.submitted ? (
+                          {held ? <div style={{ fontSize: 12, color: "#791F1F" }}>Failed QC or on hold. It can be inspected again once the problem above is fixed.</div> : !localQC.submitted ? (
                             <>
                               <div style={{ fontSize: 11, color: "var(--color-text-secondary)", marginBottom: 6 }}>QC notes</div>
                               <textarea
@@ -1495,7 +1515,7 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
                             <i className="ti ti-clock" style={{ fontSize: 13, marginRight: 4 }} />
                             Item is at warehouse. Waiting for customer to confirm availability before delivery.
                           </div>
-                          {(role === "admin" || role === "sales") && (
+                          {(role === "admin" || role === "sales") && !held && (
                             <button onClick={() => advanceItem(itemKey(item))} style={{ fontSize: 12, padding: "6px 14px", borderRadius: 8, border: "none", background: "#639922", color: "white", cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 5 }}>
                               <i className="ti ti-check" style={{ fontSize: 13 }} /> Customer confirmed — deliver now
                             </button>

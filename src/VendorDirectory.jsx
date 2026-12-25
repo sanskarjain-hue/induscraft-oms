@@ -4,7 +4,8 @@ import { StatCard, SectionTitle } from "./ui";
 import { Drill, inr } from "./DetailPanel";
 import { useSticky } from "./sticky";
 import { isOpenRow, vendorProblems, vendorStats } from "./vendorLogic";
-import { AskOnWhatsApp, showDate } from "./VendorParts";
+import { CallVendor, MessageVendor, showDate } from "./VendorParts";
+import { LANGS, langOf } from "./vendorMessages";
 import { PlacedTable } from "./VendorOrders";
 
 const initialsOf = name => name.trim().split(/\s+/).map(w => w[0]).join("").toUpperCase().slice(0, 2);
@@ -34,7 +35,7 @@ function Rating({ stats }) {
 const FIELDS = [["name", "Name *", "Vendor or company name"], ["contact", "Contact person", "Who you speak to"], ["phone", "Phone *", "+91 XXXXX XXXXX"], ["location", "Location", "City"], ["email", "Email", "email@example.com"], ["makes", "What they make", "Beds, dining tables"]];
 
 function VendorForm({ vendor, onSave, onClose }) {
-  const [form, setForm] = useState(() => Object.fromEntries([...FIELDS.map(f => f[0]), "notes"].map(k => [k, (vendor && vendor[k]) || ""])));
+  const [form, setForm] = useState(() => Object.fromEntries([...FIELDS.map(f => f[0]), "notes"].map(k => [k, (vendor && vendor[k]) || ""]).concat([["lang", langOf(vendor)]])));
   const [saving, setSaving] = useState(false);
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   // An older vendor saved without a phone number can still be edited.
@@ -54,6 +55,7 @@ function VendorForm({ vendor, onSave, onClose }) {
       <div className="vn-formtitle">{vendor ? "Edit vendor" : "New vendor"}</div>
       <div className="vn-grid">
         {FIELDS.map(([k, label, ph]) => <label key={k}>{label}<input className="vn-input" value={form[k]} onChange={e => set(k, e.target.value)} placeholder={ph} /></label>)}
+        <label>WhatsApp messages in<select className="vn-input" value={form.lang} onChange={e => set("lang", e.target.value)}>{LANGS.map(l => <option key={l.id} value={l.id}>{l.label}</option>)}</select></label>
         <label className="wide">Notes<textarea className="vn-input" rows={2} value={form.notes} onChange={e => set("notes", e.target.value)} /></label>
       </div>
       <div className="vn-formend">
@@ -143,7 +145,8 @@ function Profile({ vendor, orders, role, onBack, onOrderClick, onSave }) {
             {vendor.notes && <div className="vn-sub" style={{ whiteSpace: "pre-wrap" }}>{vendor.notes}</div>}
           </div>
           <div className="vn-actions">
-            <AskOnWhatsApp vendor={vendor} rows={s.rows.filter(isOpenRow)} label="Ask for status" />
+            <CallVendor vendor={vendor} />
+            <MessageVendor vendor={vendor} rows={s.rows.filter(isOpenRow)} label="Ask for status" onSaveLang={onSave} />
             <button className="vn-btn" onClick={() => setEditing(true)}><i className="ti ti-edit" aria-hidden="true" /> Edit</button>
           </div>
         </div>
@@ -152,7 +155,8 @@ function Profile({ vendor, orders, role, onBack, onOrderClick, onSave }) {
         <Drill block onClick={() => show("open")} label="Show items being made"><StatCard label="Being made" value={s.open} sub={s.lateNow ? `${s.lateNow} late` : "None late"} valueColor={s.lateNow ? "#791F1F" : undefined} /></Drill>
         <Drill block onClick={() => show("rated")} label="Show finished items, on time and late"><StatCard label="On-time rate" value={rateText(s.onTimeRate)} sub={s.onTimeRate === null ? "Nothing to rate yet" : `${s.onTime} of ${s.onTime + s.late} finished on time`} /></Drill>
         <Drill block onClick={() => show("moved")} label="Show items whose date was moved"><StatCard label="Dates moved" value={s.dateMoves} /></Drill>
-        <Drill block onClick={() => goTo(problemsRef)} label="Show problems"><StatCard label="Problems" value={s.problems} /></Drill>
+        <Drill block onClick={() => goTo(problemsRef)} label="Show problems"><StatCard label="Problems" value={s.problems} sub={[s.openProblems > 0 && `${s.openProblems} open`, showCost && s.faultCost > 0 && `${inr(s.faultCost)} repairs and deductions`].filter(Boolean).join(" · ") || undefined} /></Drill>
+        <Drill block onClick={() => goTo(problemsRef)} label="Show problems"><StatCard label="No problems" value={rateText(s.cleanRate)} sub={s.finished ? `of ${s.finished} finished items` : "Nothing finished yet"} /></Drill>
         <Drill block onClick={() => show("all")} label="Show every item placed"><StatCard label={showCost ? "Total cost" : "Items placed"} value={showCost ? inr(s.billed) : s.items} sub={showCost ? `${s.items} items on ${s.orders} orders` : `on ${s.orders} orders`} /></Drill>
       </div>
       <div ref={tableRef}><SectionTitle>Orders</SectionTitle></div>
@@ -164,7 +168,7 @@ function Profile({ vendor, orders, role, onBack, onOrderClick, onSave }) {
       {problems.length === 0 ? <div className="vn-sub">No problems logged.</div> : problems.map(({ order, item, flag }, n) => (
         <div key={n} className="vn-problem">
           <span className="vn-pill" style={{ background: "#FCEBEB", color: "#791F1F" }}>{flag.type || "Problem"}</span>
-          <div>{flag.desc}<div className="vn-sub"><button className="vn-link" onClick={() => onOrderClick(order._id)}>{order.id}</button> · {item.name} · {[flag.stage, showDate(flag.date), flag.by].filter(x => x && x !== "—").join(" · ")}</div></div>
+          <div>{flag.desc}{flag.status && <b> · {flag.status === "open" ? "Open" : "Closed"}</b>}{showCost && Number(flag.amount) > 0 && ` · ${inr(flag.amount)}`}<div className="vn-sub"><button className="vn-link" onClick={() => onOrderClick(order._id)}>{order.id}</button> · {item.name} · {[flag.stage, showDate(flag.date), flag.by].filter(x => x && x !== "—").join(" · ")}</div></div>
         </div>
       ))}
     </div>

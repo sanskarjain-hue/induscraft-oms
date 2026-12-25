@@ -16,7 +16,8 @@ export const NAV_GROUPS = [
   {
     id: "vendors", label: "Vendors", icon: "ti-users",
     items: [
-      { id: "vendorwork", label: "Work", icon: "ti-list-check" },
+      { id: "vendortoday", label: "Today", icon: "ti-phone-call" },
+      { id: "vendorproblems", label: "Problems", icon: "ti-alert-triangle" },
       { id: "vendororders", label: "Orders by vendor", icon: "ti-clipboard-list" },
       { id: "vendors", label: "Directory", icon: "ti-address-book" },
     ],
@@ -46,7 +47,7 @@ const ROLE_PAGES = {
   sales: ["dashboard", "orders", "pastorders", "pipeline", "quotes", "visits", "sales", "dailyreport"],
   qc: ["dashboard", "orders"],
   accountant: ["dashboard", "orders", "pastorders", "dailyreport"],
-  operations: ["dashboard", "orders", "pastorders", "vendorwork", "vendororders", "vendors"],
+  operations: ["dashboard", "orders", "pastorders", "vendortoday", "vendorproblems", "vendororders", "vendors"],
 };
 
 export function groupsFor(role) {

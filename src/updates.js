@@ -66,13 +66,15 @@ const SALES = [
 ];
 
 const VENDORS = {
-  id: "2026-12-24-vendors",
-  date: "24 Dec 2026",
+  id: "2026-12-25-vendors",
+  date: "25 Dec 2026",
   title: "Vendors has its own menu",
   items: [
-    { icon: "ti-list-check", title: "Work", text: "Items that need a vendor, have no promised date, are late or are due this week. Assign a vendor, set the date, mark Raw ready, log a problem or WhatsApp the vendor from the list." },
+    { icon: "ti-phone-call", title: "Today", text: "Which vendors to call: late, due within 2 days, or no date given. Tap what they said and the item moves off the list. When a vendor says ready, the item waits under To collect and check, and becomes Raw ready once you have checked it." },
+    { icon: "ti-brand-whatsapp", title: "Messages in Hindi", text: "WhatsApp messages to vendors are ready in Hindi script, Hindi in English letters or English. Switch any message before sending, and set what each vendor gets by default." },
+    { icon: "ti-alert-triangle", title: "Problems", text: "Log a problem with photos and the item is held until it is fixed. Decide who puts it right and by when, then check the fix. A failed QC now does the same: the item stays at QC. An admin can let an item through with a reason." },
     { icon: "ti-clipboard-list", title: "Orders by vendor", text: "Everything placed with every vendor on one screen. Filter by being made, late or finished, by store, or search for a vendor, order or item." },
-    { icon: "ti-address-book", title: "Directory", text: "Vendor details can now be edited. On-time rate counts a vendor as finished when the item reaches Raw ready, compared with the first date they promised. Moved dates and problems are counted too." },
+    { icon: "ti-address-book", title: "Directory", text: "Vendor details can now be edited. Each vendor shows their on-time rate against the first date they promised, moved dates, and how many items had no problem." },
   ],
 };
 
