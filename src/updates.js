@@ -9,7 +9,7 @@ const PAYMENT_RULES = {
   date: "25 Dec 2026",
   title: "Full payment before delivery",
   items: [
-    { icon: "ti-lock", title: "No delivery until fully paid", text: "An item can't be marked Delivered to customer while the order has any amount due. Log the payment first. Delivered orders that still have a due stay in Orders until they are paid." },
+    { icon: "ti-lock", title: "No delivery until fully paid", text: "An order can't be fully delivered while any amount is due. Some items can go earlier, but the last one can be marked Delivered to customer only after the payment is logged. Delivered orders that still have a due stay in Orders until they are paid." },
     { icon: "ti-search", title: "Search finds archived orders", text: "Searching on Home or Orders also finds orders in Archive. They are tagged Archived, Cancelled or Completed." },
   ],
 };

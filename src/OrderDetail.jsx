@@ -1033,10 +1033,11 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
     return false;
   }
 
-  // IRON-CLAD RULE: nothing goes to "Delivered to customer" until the order is fully paid. The server
-  // refuses it too (utils/dues.js), also for QC and operations, who don't receive the amounts.
+  // IRON-CLAD RULE: an order is never fully delivered until it is fully paid. Part deliveries are fine,
+  // but the last item waits for the payment. The server refuses it too (utils/dues.js), also for QC and operations, who don't receive the amounts.
   const due = orderBalance(order);
-  const unpaidFor = (item, target) => target === 8 && item.stageIndex < 8 && due > 0;
+  const unpaidFor = (item, target) => target === 8 && item.stageIndex < 8 && due > 0
+    && order.items.every(i => itemKey(i) === itemKey(item) || i.stageIndex >= 8);
 
   function isResponsibleSalesperson(order) {
     if (role === "admin") return true;
@@ -1521,13 +1522,13 @@ function TrackerTab({ order, role, vendors, onUpdate, currentUser }) {
                             <i className="ti ti-clock" style={{ fontSize: 13, marginRight: 4 }} />
                             Item is at warehouse. Waiting for customer to confirm availability before delivery.
                           </div>
-                          {(role === "admin" || role === "sales") && !held && due > 0 && (
+                          {(role === "admin" || role === "sales") && !held && unpaidFor(item, 8) && (
                             <div style={{ fontSize: 12, padding: "8px 10px", borderRadius: 8, background: "#FCEBEB", color: "#791F1F" }}>
                               <i className="ti ti-lock" style={{ fontSize: 13, marginRight: 4 }} />
-                              {inr(due)} is still due. Log the payment in the Payments tab, then this item can be delivered.
+                              {inr(due)} is still due. {order.items.length > 1 ? "This is the last item to deliver, so log" : "Log"} the payment in the Payments tab first.
                             </div>
                           )}
-                          {(role === "admin" || role === "sales") && !held && due <= 0 && (
+                          {(role === "admin" || role === "sales") && !held && !unpaidFor(item, 8) && (
                             <button onClick={() => advanceItem(itemKey(item))} style={{ fontSize: 12, padding: "6px 14px", borderRadius: 8, border: "none", background: "#639922", color: "white", cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 5 }}>
                               <i className="ti ti-check" style={{ fontSize: 13 }} /> Customer confirmed — deliver now
                             </button>
