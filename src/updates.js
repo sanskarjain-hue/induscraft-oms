@@ -1,7 +1,7 @@
 // What changed, in plain words, one log per audience. Newest entry first.
 // To announce something new: add an entry at the top of the right list(s) with a new id
 // (the id is what decides whether the "What's new" dot shows again). Keep sentences short.
-// Roles with no list here (qc, accountant) simply don't see a What's new button.
+// Roles with no list here (accountant) simply don't see a What's new button.
 
 const SALES = [
   {
@@ -89,7 +89,29 @@ const VENDORS = {
 
 const OPERATIONS = [VENDORS];
 
+const QC = [
+  {
+    id: "2026-12-25-qc-hold",
+    date: "25 Dec 2026",
+    title: "Failed items now stay at QC",
+    items: [
+      { icon: "ti-hand-stop", title: "Fail QC holds the item", text: "When you fail an item it no longer moves on to Packed. It stays at QC, on hold, until the problem is fixed. Your note says what is wrong, so write it clearly." },
+      { icon: "ti-camera", title: "Report a problem", text: "Found something wrong at any stage? Open the order, go to Order tracker and tap Report a problem. Add photos so the vendor can see it. The item can't move on until it is fixed." },
+      { icon: "ti-checks", title: "Check it again", text: "Operations or an admin decide who repairs it. When it is done, tap Checked, it's fixed, or Still wrong. An item that failed QC is then inspected again as usual." },
+    ],
+  },
+];
+
 const ADMIN = [
+  {
+    id: "2026-12-25-late-alerts",
+    date: "25 Dec 2026",
+    title: "Late delivery alerts and items on hold",
+    items: [
+      { icon: "ti-bell", title: "Salespeople are warned early", text: "When the vendor's date leaves less than 7 days before the customer's delivery date, the salesperson sees the order at the top of Home and Targets. They message the customer and tap Customer told. You see Date at risk on Home. Changing the delivery date is still yours to do." },
+      { icon: "ti-lock-open", title: "Only admins can release an item", text: "An item with an open problem, or one that failed QC, can't move on. Only an admin can let it through with a reason, or keep it with a deduction from the vendor. Use the buttons on the problem, in Vendors > Problems or on the order." },
+    ],
+  },
   { ...VENDORS, items: [...VENDORS.items, { icon: "ti-user-plus", title: "Operations login", text: "Settings > Users has a new Operations role: orders and the Vendors pages, without prices, costs or payments." }] },
   {
     id: "2026-12-18-store-managers",
@@ -165,5 +187,5 @@ const ADMIN = [
   },
 ];
 
-export const LOGS = { sales: SALES, admin: ADMIN, operations: OPERATIONS };
+export const LOGS = { sales: SALES, admin: ADMIN, operations: OPERATIONS, qc: QC };
 export const logFor = role => LOGS[role] || null;
