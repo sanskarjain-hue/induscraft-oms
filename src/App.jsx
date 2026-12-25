@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { ROLES } from "./data";
 import * as api from "./api";
 import { OrderSaveQueue, computePatch } from "./orderSync";
@@ -6,7 +6,13 @@ import Dashboard from "./Dashboard";
 import Quotes from "./Quotes";
 import OrdersList from "./OrdersList";
 import OrderDetail from "./OrderDetail";
-import { VendorsSection, AfterSales, Reports } from "./Sections";
+import { AfterSales, Reports } from "./Sections";
+import VendorToday from "./VendorToday";
+import VendorProblems, { undecidedProblems } from "./VendorProblems";
+import DeliveryAlerts from "./DeliveryAlerts";
+import { customersToTell } from "./vendorLogic";
+import VendorOrders from "./VendorOrders";
+import VendorDirectory from "./VendorDirectory";
 import PastOrders from "./PastOrders";
 import Settings from "./Settings";
 import Pipeline from "./Pipeline";
@@ -113,12 +119,13 @@ function LoginScreen({ onLogin, serverSlow }) {
 }
 
 function landingPage(user) {
+  if (user?.role === "operations") return "vendortoday";
   if (user?.role !== "sales") return "dashboard";
   return Array.isArray(user.manages) && user.manages.length ? "dashboard" : "sales";
 }
 
 export default function App() {
-  // Salespeople land on their commission meter; everyone else, and a salesperson who manages a
+  // Operations land on the vendors to call today. Salespeople land on their commission meter; everyone else, and a salesperson who manages a
   // store, on the dashboard (Home), where the "My stores" panel is.
   const [page, setPage] = useState(() => landingPage(api.getStoredUser()));
   const [reportChannel, setReportChannel] = useState("all");
@@ -324,6 +331,12 @@ export default function App() {
   }, [currentUser]);
 
   const role = currentUser?.role || "admin";
+  const canSeeVendorPages = role === "admin" || role === "operations";
+
+  const undecided = useMemo(() => (canSeeVendorPages ? undecidedProblems(allOrders) : 0), [canSeeVendorPages, allOrders]);
+
+  // Own orders whose customer should hear that the date is at risk (red count on Home, panel on Home and Targets).
+  const toTell = useMemo(() => (role === "admin" || role === "sales" ? customersToTell(allOrders, currentUser?.name) : []), [role, allOrders, currentUser?.name]);
 
   // Where Back on an order goes: the page the order was opened from (Home, Business, a vendor…),
   // which still has its filters (see sticky.js). Opened from the Orders list itself -> the list.
@@ -417,6 +430,17 @@ export default function App() {
     }
   }
 
+  async function handleUpdateVendor(id, data) {
+    try {
+      const saved = await api.updateVendor(id, data);
+      setAllVendors(prev => prev.map(v => (v.id === saved.id ? saved : v)));
+      return saved;
+    } catch (err) {
+      showToast(`The vendor's details were NOT saved: ${(err && err.message) || "unknown error"}. Please try again.`);
+      return null;
+    }
+  }
+
   // Vendors: the vendor only appears once the server has saved it. (It used to be added
   // locally on failure with a made-up id; assigning that vendor to an order then made
   // the order itself unsaveable.)
@@ -482,7 +506,7 @@ export default function App() {
               <div className="app-nav-brand" style={{ fontSize: 15, fontWeight: 600, color: "var(--color-text-primary)", letterSpacing: "-0.3px" }}>
                 <span style={{ color: "#C0392B", fontWeight: 600 }}>Induscraft</span> <span style={{ color: "var(--color-text-secondary)", fontWeight: 400, fontSize: 13 }}>OMS</span>
               </div>
-              <NavMenu role={role} page={page} onNavigate={p => { if (p === "dailyreport") setReportChannel("all"); navigate(p); }} badges={{ pipeline: nudgeCount }} />
+              <NavMenu role={role} page={page} onNavigate={p => { if (p === "dailyreport") setReportChannel("all"); if (p === "vendors") setSelectedVendorId(null); navigate(p); }} badges={{ pipeline: nudgeCount, vendorproblems: undecided, dashboard: toTell.length }} />
             </div>
             <div className="app-nav-right" style={{ display: "flex", alignItems: "center", gap: 10 }}>
               {loading && <div style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>Loading...</div>}
@@ -502,7 +526,7 @@ export default function App() {
               <div className="app-nav-role" style={{ fontSize: 12, padding: "5px 10px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-secondary)", color: "var(--color-text-secondary)", display: "flex", alignItems: "center", gap: 5 }}>
                 <i className="ti ti-shield" style={{ fontSize: 13 }} />{ROLES[role]?.label || "Admin"}
               </div>
-              <div style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--color-background-info)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 600, color: "var(--color-text-info)" }}>
+              <div className="app-nav-me" style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--color-background-info)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 600, color: "var(--color-text-info)" }}>
                 {currentUser.initials}
               </div>
               <button onClick={handleLogout} title="Sign out" style={{ width: 32, height: 32, borderRadius: "50%", border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-secondary)", color: "var(--color-text-secondary)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontFamily: "inherit" }}>
@@ -583,6 +607,9 @@ export default function App() {
               </>
             ) : (
             <div key={page + (selectedOrderId ? ":detail" : "")} className="page-fade">
+            {(page === "dashboard" || page === "sales") && toTell.length > 0 && (
+              <DeliveryAlerts rows={toTell} by={currentUser?.name || ""} onUpdateOrder={handleUpdateOrder} onOrderClick={id => navigate("orders", id)} />
+            )}
             {page === "dashboard" && <Dashboard orders={allOrders} role={role} onOrderClick={(id) => navigate("orders", id)}
               onOpenDeal={openDeal} onOpenReport={ch => { setReportChannel(ch || "all"); navigate("dailyreport"); }} />}
             {page === "orders" && !selectedOrderId && (
@@ -606,14 +633,32 @@ export default function App() {
                 onServerOrder={saved => { dataVersion.current++; queue.upsertServer(saved); }}
                 currentUser={currentUser} />
             )}
-            {page === "vendors" && (
-              <VendorsSection vendors={allVendors} orders={allOrders}
+            {page === "vendortoday" && canSeeVendorPages && (
+              <VendorToday orders={allOrders} vendors={allVendors} role={role} currentUser={currentUser} undecided={undecided}
+                onUpdateOrder={handleUpdateOrder} onUpdateVendor={handleUpdateVendor}
+                onOpenProblems={() => { openWith("vendorproblems", { list: "decide" }); navigate("vendorproblems"); }}
+                onOrderClick={(id) => navigate("orders", id)}
+                onVendorClick={(vid) => navigate("vendors", null, vid)} />
+            )}
+            {page === "vendorproblems" && canSeeVendorPages && (
+              <VendorProblems orders={allOrders} vendors={allVendors} role={role} currentUser={currentUser}
+                onUpdateOrder={handleUpdateOrder} onUpdateVendor={handleUpdateVendor}
+                onOrderClick={(id) => navigate("orders", id)} />
+            )}
+            {page === "vendororders" && canSeeVendorPages && (
+              <VendorOrders orders={allOrders} vendors={allVendors} role={role} onUpdateVendor={handleUpdateVendor}
+                onOrderClick={(id) => navigate("orders", id)}
+                onVendorClick={(vid) => navigate("vendors", null, vid)} />
+            )}
+            {page === "vendors" && canSeeVendorPages && (
+              <VendorDirectory vendors={allVendors} orders={allOrders}
                 selectedVendorId={selectedVendorId}
                 onVendorSelect={setSelectedVendorId}
                 onOrderClick={(id) => navigate("orders", id)}
                 role={role}
                 onAddVendor={handleAddVendor}
-                onAddVendors={handleAddVendors} />
+                onAddVendors={handleAddVendors}
+                onUpdateVendor={handleUpdateVendor} />
             )}
             {page === "aftersales" && (
               <AfterSales serviceJobs={allServiceJobs} replacements={allReplacements}

@@ -5,6 +5,15 @@
 
 const SALES = [
   {
+    id: "2026-12-25-date-at-risk",
+    date: "25 Dec 2026",
+    title: "Know early when a delivery may be late",
+    items: [
+      { icon: "ti-alert-triangle", title: "Deliveries that may be late", text: "Home and Targets now list your orders where the workshop date is too close to the customer's delivery date, with a red count on Home. Message the customer from there, then tap Customer told. The order comes back only if the date moves later again." },
+      { icon: "ti-hand-stop", title: "Items on hold", text: "When an item has a problem, the order shows what it is and who is fixing it. It can't move on until it is fixed." },
+    ],
+  },
+  {
     id: "2026-12-18-layout-quotes",
     date: "18 Dec 2026",
     title: "Photo cards, Quotes page and WhatsApp reminders",
@@ -65,7 +74,23 @@ const SALES = [
   },
 ];
 
+const VENDORS = {
+  id: "2026-12-25-vendors",
+  date: "25 Dec 2026",
+  title: "Vendors has its own menu",
+  items: [
+    { icon: "ti-phone-call", title: "Today", text: "Which vendors to call: late, due within 2 days, or no date given. Tap what they said and the item moves off the list. When a vendor says ready, the item waits under To collect and check, and becomes Raw ready once you have checked it." },
+    { icon: "ti-brand-whatsapp", title: "Messages in Hindi", text: "WhatsApp messages to vendors are ready in Hindi script, Hindi in English letters or English. Switch any message before sending, and set what each vendor gets by default." },
+    { icon: "ti-alert-triangle", title: "Problems", text: "Log a problem with photos and the item is held until it is fixed. Decide who puts it right and by when, then check the fix. A failed QC now does the same: the item stays at QC. An admin can let an item through with a reason." },
+    { icon: "ti-clipboard-list", title: "Orders by vendor", text: "Everything placed with every vendor on one screen. Filter by being made, late or finished, by store, or search for a vendor, order or item." },
+    { icon: "ti-address-book", title: "Directory", text: "Vendor details can now be edited. Each vendor shows their on-time rate against the first date they promised, moved dates, and how many items had no problem." },
+  ],
+};
+
+const OPERATIONS = [VENDORS];
+
 const ADMIN = [
+  { ...VENDORS, items: [...VENDORS.items, { icon: "ti-user-plus", title: "Operations login", text: "Settings > Users has a new Operations role: orders and the Vendors pages, without prices, costs or payments." }] },
   {
     id: "2026-12-18-store-managers",
     date: "18 Dec 2026",
@@ -140,5 +165,5 @@ const ADMIN = [
   },
 ];
 
-export const LOGS = { sales: SALES, admin: ADMIN };
+export const LOGS = { sales: SALES, admin: ADMIN, operations: OPERATIONS };
 export const logFor = role => LOGS[role] || null;

@@ -7,6 +7,7 @@ const ROLES = [
   { value: "sales", label: "Sales" },
   { value: "qc", label: "QC" },
   { value: "accountant", label: "Accountant" },
+  { value: "operations", label: "Operations" },
 ];
 
 const ROLE_COLOR = {
@@ -14,6 +15,7 @@ const ROLE_COLOR = {
   sales:      { bg: "#E1F5EE", fg: "#085041" },
   qc:         { bg: "#FAEEDA", fg: "#633806" },
   accountant: { bg: "#E6F1FB", fg: "#0C447C" },
+  operations: { bg: "#FAECE7", fg: "#712B13" },
 };
 
 // Which stores a sales user works in. They see, create and edit orders from these stores only.
@@ -36,7 +38,7 @@ function StoresPicker({ value, onChange }) {
   );
 }
 
-// Store manager: the stores this person looks after (any role except QC). Their Home shows a
+// Store manager: the stores this person looks after (any role except QC and Operations). Their Home shows a
 // "My stores" panel with each store's critical items and today's report. For a sales user these
 // stores are also opened up to them.
 const MANAGE_OPTIONS = [["Bangalore", "Bangalore"], ["Pune", "Pune"], ["Jodhpur", "Jodhpur"], ["Website", "Website"], ["Wholesale", "B2B"]];
@@ -166,7 +168,7 @@ function UserRow({ user, currentUserId, onUpdate, onDelete }) {
               <StoresPicker value={form.stores} onChange={stores => setForm(f => ({ ...f, stores }))} />
             </div>
           )}
-          {form.role !== "qc" && (
+          {form.role !== "qc" && form.role !== "operations" && (
             <div style={{ width: "100%" }}>
               <ManagesPicker value={form.manages} onChange={manages => setForm(f => ({ ...f, manages }))} />
             </div>
@@ -262,7 +264,7 @@ function AddUserForm({ onAdd }) {
               <StoresPicker value={form.stores} onChange={stores => setForm(f => ({ ...f, stores }))} />
             </div>
           )}
-          {form.role !== "qc" && (
+          {form.role !== "qc" && form.role !== "operations" && (
             <div style={{ marginBottom: 10 }}>
               <ManagesPicker value={form.manages} onChange={manages => setForm(f => ({ ...f, manages }))} />
             </div>
@@ -664,6 +666,7 @@ export default function Settings({ currentUser }) {
     sales: users.filter(u => u.role === "sales"),
     qc: users.filter(u => u.role === "qc"),
     accountant: users.filter(u => u.role === "accountant"),
+    operations: users.filter(u => u.role === "operations"),
   };
 
   return (

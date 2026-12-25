@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import * as api from "./api";
 import { useSticky } from "./sticky";
-import { channelLabel, daysOverdue, getOrderAttention, ATTENTION_TYPES, startOfToday, latestDeliveryDate, formatDeliveryDate, orderStage } from "./ui";
+import { channelLabel, daysOverdue, getOrderAttention, ATTENTION_TYPES, startOfToday, latestDeliveryDate, formatDeliveryDate, orderStage, parseDeliveryDate } from "./ui";
+import { isHeld, openProblems } from "./vendorLogic";
 import { followUpState, todayStr, dayDiff } from "./followUp";
 import { buildReportText, copyText } from "./DailyReport";
 
@@ -44,6 +45,10 @@ const RANK = { red: 3, amber: 2, gray: 1 };
 
 // Days since the item entered its current stage (stage history), or since the order date for an
 // item still looking for a vendor. null when nothing tells us.
+function daysSince(value, today) {
+  const d = parseDeliveryDate(value);
+  return d ? Math.max(0, Math.round((today - d) / DAY_MS)) : null;
+}
 function daysAtStage(item, order, today) {
   let at = null;
   const h = Array.isArray(item.stageHistory) ? [...item.stageHistory].reverse().find(x => x && x.stageIndex === item.stageIndex) : null;
@@ -89,13 +94,13 @@ export function orderRows(orders, store, today = startOfToday()) {
       let worst = null;
       for (const it of o.items) {
         const atGate = (a.type === "vendor" && it.stageIndex === 0) || (a.type === "raw" && it.stageIndex === 2 && !it.rawPhotosApproved)
-          || (a.type === "warehouse" && it.stageIndex === 7) || (a.type === "qcfail" && it.qcStatus === "fail" && it.stageIndex < 8);
+          || (a.type === "warehouse" && it.stageIndex === 7) || (a.type === "qcfail" && it.qcStatus === "fail" && it.stageIndex < 8) || (a.type === "problem" && isHeld(it)) || a.type === "atrisk";
         if (!atGate) continue;
-        const d = daysAtStage(it, o, today);
+        const d = a.type === "atrisk" ? null : a.type === "problem" ? daysSince(openProblems(it).map(f => f.date).sort()[0], today) : daysAtStage(it, o, today);
         if (d !== null && (worst === null || d > worst)) worst = d;
       }
       const label = ATTENTION_TYPES[a.type].chip;
-      const tone = a.type === "qcfail" ? (worst !== null && worst >= GATE_RED ? "red" : "amber")
+      const tone = a.type === "qcfail" || a.type === "problem" || a.type === "atrisk" ? (worst !== null && worst >= GATE_RED ? "red" : "amber")
         : worst === null ? "gray" : worst >= GATE_RED ? "red" : worst >= GATE_AMBER ? "amber" : "gray";
       chips.push({ text: worst === null ? label : `${label} ${worst}d`, tone, days: worst || 0 });
     }
@@ -277,7 +282,7 @@ export default function MyStoresPanel({ orders, role, onOrderClick, onOpenDeal, 
     try { setData(await api.fetchStoreLeads()); }
     catch (e) { setData({ manages: [], available: [], leads: [] }); }
   }, []);
-  useEffect(() => { if (role !== "qc") load(); }, [role, load]);
+  useEffect(() => { if (role !== "qc" && role !== "operations") load(); }, [role, load]);
 
   const available = (data && data.available) || [];
   const canSwitch = role === "admin" && available.length > 1;
@@ -310,7 +315,7 @@ export default function MyStoresPanel({ orders, role, onOrderClick, onOpenDeal, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, loadReports, key]);
 
-  if (role === "qc" || !data || !available.length) return null;
+  if (role === "qc" || role === "operations" || !data || !available.length) return null;
   const toggleStore = s => setPicked(stores.includes(s) ? stores.filter(x => x !== s) : [...stores, s]);
   const CHIPB = on => ({ fontSize: 12, padding: "4px 11px", borderRadius: 14, cursor: "pointer", fontFamily: "inherit",
     border: on ? "0.5px solid #185FA5" : "0.5px solid var(--color-border-secondary)",

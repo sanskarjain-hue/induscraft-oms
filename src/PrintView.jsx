@@ -436,7 +436,8 @@ function PackingSlips({ order }) {
 // One purchase order per item to be made (in-stock items are left out). Every product photo is
 // printed, the first one large; measurement drawings get their own page, each one large.
 // No prices.
-function VendorPrint({ order, vendors }) {
+// onlyItemKey prints a single item's order; it keeps its place in the count ("Item 2 of 3").
+function VendorPrint({ order, vendors, onlyItemKey }) {
   const header = CHANNEL_HEADERS[order.channel] || "INDUSCRAFT";
   const items = (order.items || []).filter(i => !i.inStock);
   const skipped = (order.items || []).length - items.length;
@@ -449,6 +450,7 @@ function VendorPrint({ order, vendors }) {
     <div>
       {skipped > 0 && <div className="no-print" style={{ fontSize: 11, color: "#777", marginBottom: 10 }}>{skipped} in-stock {skipped === 1 ? "item is" : "items are"} left out of the vendor print.</div>}
       {items.map((item, idx) => {
+        if (onlyItemKey && (item.id || item._id) !== onlyItemKey) return null;
         const vendor = vendors.find(v => v.id === item.vendorId);
         const photos = splitFiles(item.images);
         const meas = splitFiles(item.measurementPhotos);
@@ -467,7 +469,7 @@ function VendorPrint({ order, vendors }) {
         const [mainPic, ...thumbs] = photos.pics;
 
         return (
-          <div key={idx} className={"slip-sheet vendor-sheet" + (idx < items.length - 1 ? " page-break" : "")}>
+          <div key={idx} className={"slip-sheet vendor-sheet" + (!onlyItemKey && idx < items.length - 1 ? " page-break" : "")}>
             <div className="pv-hd">
               <div><div className="t">{header}</div><div className="s">Vendor Purchase Order · Item {idx + 1} of {items.length}</div></div>
               <OrderNoBox id={order.id}>Ordered {showDate(order.date)}{order.salesperson ? ` · ${order.salesperson}` : ""}</OrderNoBox>
@@ -778,8 +780,8 @@ function buildPrintFileName(order, printType) {
 }
 
 // ── MAIN PRINT VIEW ───────────────────────────────────────
-export default function PrintView({ order, vendors, onClose }) {
-  const [printType, setPrintType] = useState("packing");
+export default function PrintView({ order, vendors, onClose, initialType = "packing", onlyItemKey }) {
+  const [printType, setPrintType] = useState(initialType);
 
   // Payment account for this order's channel (set in Settings), shown on the Customer Copy.
   // Held here (not inside CustomerCopy) so edits survive switching between print tabs.
@@ -841,7 +843,7 @@ export default function PrintView({ order, vendors, onClose }) {
       <div className="print-scroll" style={{ flex: 1, overflowY: "auto", background: "#e0e0e0", padding: 24 }}>
         <div className="print-area" style={{ background: "white", borderRadius: 8, padding: 32, maxWidth: 800, margin: "0 auto", boxShadow: "0 4px 20px rgba(0,0,0,0.15)" }}>
           {printType === "packing" && <PackingSlips order={order} />}
-          {printType === "vendor" && <VendorPrint order={order} vendors={vendors} />}
+          {printType === "vendor" && <VendorPrint order={order} vendors={vendors} onlyItemKey={onlyItemKey} />}
           {printType === "qc" && <QCPrint order={order} vendors={vendors} />}
           {printType === "customer" && <CustomerCopy order={order} pay={pay} onPayChange={onPayChange} payError={payError} />}
         </div>

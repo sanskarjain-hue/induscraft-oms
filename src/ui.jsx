@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { deliveryRisk } from "./vendorLogic"; // vendorLogic uses the date helpers here; both only inside functions
 
 export function Badge({ children, variant = "gray" }) {
   const styles = {
@@ -432,11 +433,13 @@ export function stageBucket(stageIndex) {
 // ── NEEDS-ATTENTION GATES ─────────────────────────────────
 // Items that cannot move forward until a person acts. Derived from the production workflow
 // in OrderDetail.jsx (TrackerTab): vendor gate (0→1), raw-photo approval gate (stage 2),
-// warehouse hold (stage 7), and a recorded QC fail. Overdue is handled separately.
+// warehouse hold (stage 7), an open problem, and a QC fail from before problems were tracked. Overdue is handled separately.
 export const ATTENTION_TYPES = {
   vendor:    { chip: "No vendor",    who: "Admin" },
   raw:       { chip: "Raw photos",   who: "QC / salesperson" },
   warehouse: { chip: "At warehouse", who: "Salesperson / admin" },
+  atrisk:    { chip: "Date at risk", who: "Salesperson" },
+  problem:   { chip: "Problem open", who: "Operations / admin" },
   qcfail:    { chip: "QC failed",    who: "Admin" },
 };
 
@@ -458,7 +461,11 @@ export function getOrderAttention(order) {
       add("raw", hasPhotos ? "Raw photos awaiting approval" : "Raw photos awaiting upload", item);
     }
     if (s === 7) add("warehouse", "At warehouse, awaiting customer", item);
-    if (item.qcStatus === "fail" && s < 8) add("qcfail", "QC failed", item);
+    const risk = deliveryRisk(item);
+    if (risk && !risk.told) add("atrisk", "Tell the customer: date at risk", item);
+    const problems = (item.flags || []).filter(f => f.status);
+    if (problems.some(f => f.status === "open")) add("problem", "Problem being fixed", item);
+    else if (item.qcStatus === "fail" && s < 8 && !problems.length) add("qcfail", "QC failed", item);
   }
   return Object.values(found).map(f => {
     const labels = [...f.labels];
