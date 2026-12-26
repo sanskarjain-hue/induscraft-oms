@@ -318,6 +318,7 @@ const PRINT_STYLE = `
   .pv-item .n { font-size: 20px; font-weight: 700; }
   .pv-item .sub { font-size: 11px; color: #555; }
   .pv-item .q { font-size: 16px; font-weight: 700; border: 2px solid #1a1a1a; padding: 2px 10px; white-space: nowrap; }
+  .pv-item .qs { display: flex; gap: 6px; flex-shrink: 0; }
   .pv-rem { border: 1.5px solid #C0392B; background: #FFF6F5; padding: 6px 8px; font-size: 12px; margin-bottom: 8px; }
   .pv-rem b { color: #C0392B; }
   .pv-lbl { font-size: 10px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; margin: 6px 0 4px; display: flex; justify-content: space-between; }
@@ -435,7 +436,7 @@ function PackingSlips({ order }) {
 // ── VENDOR PRINT ──────────────────────────────────────────
 // One purchase order per item to be made (in-stock items are left out). Every product photo is
 // printed, the first one large; measurement drawings get their own page, each one large.
-// No prices.
+// Each item shows its vendor cost as the price; never the customer's price.
 // onlyItemKey prints a single item's order; it keeps its place in the count ("Item 2 of 3").
 function VendorPrint({ order, vendors, onlyItemKey }) {
   const header = CHANNEL_HEADERS[order.channel] || "INDUSCRAFT";
@@ -458,13 +459,16 @@ function VendorPrint({ order, vendors, onlyItemKey }) {
         const readyBy = showDate(item.committedDate);
         const vendorName = (vendor && vendor.name) || "—";
         const twoColRemarks = remarksInTwoColumns(item.remarks);
+        // What we agreed to pay the vendor for this line (all pieces). The server sends it only to people
+        // who can see vendor costs, so everyone else's print has no price.
+        const price = Number(item.vendorCost) || 0;
         const lay = vendorLayout({
           remarks: item.remarks,
           twoColRemarks,
           photoCount: photos.pics.length,
           fileCount: photos.others.length + meas.others.length,
           measCount: meas.pics.length,
-          nameLength: String(item.name || "").length,
+          nameLength: String(item.name || "").length + (price ? 22 : 0), // the price box narrows the name
         });
         const [mainPic, ...thumbs] = photos.pics;
 
@@ -482,7 +486,10 @@ function VendorPrint({ order, vendors, onlyItemKey }) {
             </div>
             <div className="pv-item">
               <div><div className="n">{item.name}</div>{item.productId && <div className="sub">SKU {item.productId}</div>}</div>
-              <div className="q">QTY {item.qty || 1}</div>
+              <div className="qs">
+                <div className="q">QTY {item.qty || 1}</div>
+                {price > 0 && <div className="q">{(Number(item.qty) || 1) > 1 ? `PRICE FOR ${item.qty}` : "PRICE"} {inr(price)}</div>}
+              </div>
             </div>
             <SpecStrip item={item} last={["Hardware", hardware]} />
             <Remarks text={item.remarks} twoColumns={twoColRemarks} />
